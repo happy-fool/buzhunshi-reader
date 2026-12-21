@@ -1196,9 +1196,16 @@ fn apply_source_headers(map: &mut HeaderMap, source_header: Option<&str>, _base_
         }
     }
     if !map.contains_key(reqwest::header::ACCEPT) {
+        let wants_json = _base_url.contains("format=json")
+            || _base_url.contains("/api/")
+            || _base_url.ends_with(".json");
         map.insert(
             reqwest::header::ACCEPT,
-            HeaderValue::from_static("text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8"),
+            HeaderValue::from_static(if wants_json {
+                "application/json, text/plain, */*"
+            } else {
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8"
+            }),
         );
     }
     if !map.contains_key(reqwest::header::ACCEPT_LANGUAGE) {
@@ -1270,7 +1277,7 @@ pub(crate) async fn fetch_spec_raw(
             raw.to_string()
         }
     });
-    apply_source_headers(&mut headers, resolved_header.as_deref(), &source.book_source_url, &spec.headers);
+    apply_source_headers(&mut headers, resolved_header.as_deref(), &spec.url, &spec.headers);
     if let Some(jar_ck) = crate::legado_js::get_cookie_header(&spec.url) {
         if let Some(existing) = headers.get(reqwest::header::COOKIE).and_then(|v| v.to_str().ok()).map(|s| s.to_string()) {
             // Merge stored cookies with explicit Cookie header (explicit takes precedence)
@@ -1295,6 +1302,16 @@ pub(crate) async fn fetch_spec_raw(
         }
     }
 
+    let sent_mobile_ua = headers
+        .get(USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| {
+            let low = s.to_ascii_lowercase();
+            low.contains("mobile") || low.contains("android") || low.contains("iphone")
+        })
+        .unwrap_or(false);
+    let headers_for_retry = if sent_mobile_ua { Some(headers.clone()) } else { None };
+
     let req = if spec.method == "POST" {
         let body = spec.body.clone().unwrap_or_default();
         let is_json = body.trim_start().starts_with('{') || body.trim_start().starts_with('[');
@@ -1312,8 +1329,8 @@ pub(crate) async fn fetch_spec_raw(
     };
 
     let resp = req.send().await.map_err(|e| format!("请求失败: {e}"))?;
-    let status = resp.status();
-    let final_url = resp.url().to_string();
+    let mut status = resp.status();
+    let mut final_url = resp.url().to_string();
     for val in resp.headers().get_all(reqwest::header::SET_COOKIE).iter() {
         if let Ok(s) = val.to_str() {
             crate::legado_js::set_cookie_for_url(&final_url, s);
@@ -1333,8 +1350,55 @@ pub(crate) async fn fetch_spec_raw(
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
     let bytes = resp.bytes().await.map_err(|e| format!("读取响应失败: {e}"))?;
-    let text = decode_response_bytes(&bytes, spec.charset.as_deref(), content_type.as_deref());
-    trace(|| format!("HTTP {status} · {} 字节 · 初始响应 {}",bytes.len(),text.chars().take(120).collect::<String>()));
+    let mut text = decode_response_bytes(&bytes, spec.charset.as_deref(), content_type.as_deref());
+
+    // Smart retry with Desktop UA when a Mobile-UA comic/novel source gets 302-hijacked to `m.`/`wap.`
+    // or receives an HTML SPA shell on a JSON API endpoint (e.g. 2024manga / CopyManga comicdetail).
+    if let Some(mut retry_headers) = headers_for_retry {
+        let redirected_to_mobile_host = Url::parse(&spec.url)
+            .ok()
+            .zip(Url::parse(&final_url).ok())
+            .map(|(orig, fin)| {
+                let oh = orig.host_str().unwrap_or("");
+                let fh = fin.host_str().unwrap_or("");
+                !oh.eq_ignore_ascii_case(fh) && (fh.starts_with("m.") || fh.starts_with("wap."))
+            })
+            .unwrap_or(false);
+        let url_low = spec.url.to_ascii_lowercase();
+        let expects_json = url_low.contains("format=json") || url_low.contains("/api/") || url_low.ends_with(".json");
+        let head_low = text.trim_start().chars().take(32).collect::<String>().to_ascii_lowercase();
+        let got_html_shell = head_low.starts_with("<!doctype") || head_low.starts_with("<html");
+
+        if redirected_to_mobile_host || (expects_json && got_html_shell) {
+            retry_headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
+            let retry_req = if spec.method == "POST" {
+                client.post(&spec.url).headers(retry_headers).body(spec.body.clone().unwrap_or_default())
+            } else {
+                client.get(&spec.url).headers(retry_headers)
+            };
+            if let Ok(r2) = retry_req.send().await {
+                let s2 = r2.status();
+                let fu2 = r2.url().to_string();
+                let ct2 = r2.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+                if s2.is_success() {
+                    if let Ok(b2) = r2.bytes().await {
+                        let t2 = decode_response_bytes(&b2, spec.charset.as_deref(), ct2.as_deref());
+                        let t2_trim = t2.trim_start();
+                        let better = t2_trim.starts_with('{') || t2_trim.starts_with('[') || !fu2.contains("://m.");
+                        if better && !t2_trim.is_empty() {
+                            trace(|| format!("检测到移动端跳转/H5壳页，已自动切换桌面 UA 重试成功 ({} 字节)", b2.len()));
+                            status = s2;
+                            final_url = fu2;
+                            text = t2;
+                            meta.status = s2.as_u16();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    trace(|| format!("HTTP {status} · {} 字节 · 初始响应 {}",text.len(),text.chars().take(120).collect::<String>()));
     if !capture_headers && source.login_check_js.is_none() && status.as_u16() >= 400 && text.trim().is_empty() {
         return Err(format!("HTTP {}", status.as_u16()));
     }
@@ -3960,7 +4024,13 @@ pub async fn legado_book_detail(source: LegadoSource, book_url: String) -> Resul
             (&fetched.0, &fetched.1)
         };
         if page_idx == 0 { first_toc_final.clone_from(page_url); }
-        ctx.base_url.clone_from(page_url);
+        let requested_clean = current.split(",{").next().unwrap_or(&current);
+        let lost_path = Url::parse(requested_clean)
+            .ok()
+            .zip(Url::parse(page_url).ok())
+            .map(|(req_u, fin_u)| !req_u.host_str().unwrap_or("").eq_ignore_ascii_case(fin_u.host_str().unwrap_or("")) && fin_u.path().len() < req_u.path().len())
+            .unwrap_or(false);
+        ctx.base_url = if lost_path { requested_clean.to_string() } else { page_url.clone() };
         ctx.page = page_idx + 1;
         let (items, next) = parse_toc_from_body(page_body,page_url,toc_rule,&mut ctx)?;
         if items.is_empty() && page_idx > 0 {
@@ -4440,6 +4510,24 @@ mod compatibility_tests {
         "#;
         let out_aes = crate::legado_js::eval_legado_js(aes_js, "", None, &mut jctx).unwrap();
         assert_eq!(out_aes.text, "true");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires network and local legado_sources.json containing 热辣漫画"]
+    async fn live_hotmanga() -> Result<(), String> {
+        let appdata = std::env::var("APPDATA").unwrap();
+        let raw = fs::read_to_string(Path::new(&appdata).join("com.xiyue.scrolltxt").join("legado_sources.json")).unwrap();
+        let sources: Vec<LegadoSource> = serde_json::from_str(&raw).unwrap();
+        let src = sources.into_iter().find(|s| s.book_source_name.contains("热辣")).expect("missing 热辣漫画");
+        let detail = legado_book_detail(src.clone(), "https://www.2024manga.com/api/v3/comic/yingtianzhimen?format=json".into()).await?;
+        println!("热辣漫画 chapters={} first={:?}", detail.chapters.len(), detail.chapters.first().map(|c| (&c.title, &c.url)));
+        assert!(detail.chapters.len() > 10, "expected >10 chapters, got {:?}", detail.chapters);
+        assert!(!detail.chapters[0].title.starts_with('⚠'), "diagnostic error chapter: {}", detail.chapters[0].title);
+        let content = legado_fetch_chapter(src, detail.chapters[0].url.clone()).await?;
+        println!("热辣漫画 ch0 prefix={} lines={}", content.lines().next().unwrap_or(""), content.lines().count());
+        assert!(content.starts_with("__COMIC_IMAGES__\n"));
+        assert!(content.lines().count() > 3);
+        Ok(())
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
