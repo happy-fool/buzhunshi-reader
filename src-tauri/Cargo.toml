@@ -1,6 +1,6 @@
 [package]
 name = "buzhunshi-reader"
-version = "3.13.0"
+version = "3.13.1"
 description = "不准时阅读"
 authors = ["不准时阅读"]
 edition = "2021"

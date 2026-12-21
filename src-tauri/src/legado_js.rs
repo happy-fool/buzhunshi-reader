@@ -239,7 +239,17 @@ pub fn eval_legado_js(
             Attribute::all(),
         );
         let _ = ctx.register_global_property(
+            js_string!("searchKey"),
+            js_string!(eval_ctx.key.as_str()),
+            Attribute::all(),
+        );
+        let _ = ctx.register_global_property(
             js_string!("page"),
+            eval_ctx.page as i32,
+            Attribute::all(),
+        );
+        let _ = ctx.register_global_property(
+            js_string!("searchPage"),
             eval_ctx.page as i32,
             Attribute::all(),
         );
@@ -461,6 +471,16 @@ pub fn eval_legado_js(
             Ok(JsValue::from(js_string!(out.as_str())))
         });
 
+        let aes_dec_fn = NativeFunction::from_fn_ptr(|_this, args, ctx| {
+            let input = args.get_or_undefined(0).to_string(ctx)?.to_std_string_escaped();
+            let key = args.get_or_undefined(1).to_string(ctx)?.to_std_string_escaped();
+            let iv = args.get_or_undefined(2).to_string(ctx)?.to_std_string_escaped();
+            let mode = args.get_or_undefined(3).to_string(ctx)?.to_std_string_escaped();
+            let enc = args.get_or_undefined(4).to_string(ctx)?.to_std_string_escaped();
+            let out = aes_decrypt_native(&input, &key, &iv, &mode, &enc).unwrap_or_default();
+            Ok(JsValue::from(js_string!(out.as_str())))
+        });
+
         let select = NativeFunction::from_fn_ptr(|_,args,ctx| {
             let mut arg=|i| args.get_or_undefined(i).to_string(ctx).map(|s|s.to_std_string_escaped());
             let input=arg(0)?;
@@ -482,13 +502,14 @@ pub fn eval_legado_js(
             .function(b64_enc_fn, js_string!("base64Encode"), 1)
             .function(b64_dec_fn, js_string!("base64Decode"), 1)
             .function(hex_dec_fn, js_string!("hexDecodeToString"), 1)
+            .function(aes_dec_fn, js_string!("_aesDecrypt"), 5)
             .function(select,js_string!("_select"),3)
             .property(js_string!("_ua"),js_string!(ua.as_str()),Attribute::all())
             .function(log_fn, js_string!("log"), 1)
             .build();
         let _ = ctx.register_global_property(js_string!("java"), java_obj, Attribute::all());
 
-        ctx.runtime_limits_mut().set_loop_iteration_limit(2_000_000);
+        ctx.runtime_limits_mut().set_loop_iteration_limit(25_000_000);
         ctx.eval(Source::from_bytes(include_str!("bridge.js")))
             .map_err(|e|format!("JS 接口初始化失败 {e}"))?;
         let lib = eval_ctx.source.js_lib.as_deref().unwrap_or("");
@@ -572,22 +593,47 @@ pub fn eval_js_template_braces(
     while let Some(start) = rest.find("{{") {
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
-        if let Some(end) = after.find("}}") {
-            let expr = after[..end].trim();
-            if expr.is_empty() {
+        // Handle nested `{{{{page}}*12-12}}` by tracking balanced `{{` / `}}` depth
+        let mut depth = 1usize;
+        let bytes = after.as_bytes();
+        let mut idx = 0usize;
+        let mut close_pos = None;
+        while idx + 1 < bytes.len() {
+            if bytes[idx] == b'{' && bytes[idx + 1] == b'{' {
+                depth += 1;
+                idx += 2;
+            } else if bytes[idx] == b'}' && bytes[idx + 1] == b'}' {
+                depth -= 1;
+                if depth == 0 {
+                    close_pos = Some(idx);
+                    break;
+                }
+                idx += 2;
+            } else {
+                idx += 1;
+            }
+        }
+        if let Some(end) = close_pos {
+            let raw_expr = after[..end].trim();
+            let expr = raw_expr
+                .replace("{{page}}", "page")
+                .replace("{{key}}", "key")
+                .replace("{{baseUrl}}", "baseUrl");
+            let expr_t = expr.trim();
+            if expr_t.is_empty() {
                 // keep empty
-            } else if expr == "baseUrl" {
+            } else if expr_t == "baseUrl" {
                 out.push_str(&eval_ctx.base_url);
-            } else if expr == "key" {
+            } else if expr_t == "key" || expr_t == "searchKey" {
                 out.push_str(&eval_ctx.key);
-            } else if expr == "page" {
+            } else if expr_t == "page" || expr_t == "searchPage" {
                 out.push_str(&eval_ctx.page.to_string());
             } else {
-                match eval_legado_js(expr, result_str, None, eval_ctx) {
+                match eval_legado_js(expr_t, result_str, None, eval_ctx) {
                     Ok(res) => out.push_str(&res.text),
                     Err(_) => {
                         out.push_str("{{");
-                        out.push_str(expr);
+                        out.push_str(raw_expr);
                         out.push_str("}}");
                     }
                 }
@@ -601,6 +647,213 @@ pub fn eval_js_template_braces(
     }
     out.push_str(rest);
     out
+}
+
+/* ============================================================================
+   Zero-dependency Pure-Rust AES-128/192/256 (CBC & ECB) Decryptor
+   Used by `java.decryptAES` / `java.aesBase64DecodeToString` / `createSymmetricCrypto`
+   ============================================================================ */
+
+const AES_SBOX: [u8; 256] = [
+    0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+    0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+    0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+    0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+    0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+    0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+    0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+    0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+    0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+    0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+    0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+    0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+    0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+    0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+    0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+    0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16,
+];
+
+const AES_INV_SBOX: [u8; 256] = [
+    0x52,0x09,0x6a,0xd5,0x30,0x36,0xa5,0x38,0xbf,0x40,0xa3,0x9e,0x81,0xf3,0xd7,0xfb,
+    0x7c,0xe3,0x39,0x82,0x9b,0x2f,0xff,0x87,0x34,0x8e,0x43,0x44,0xc4,0xde,0xe9,0xcb,
+    0x54,0x7b,0x94,0x32,0xa6,0xc2,0x23,0x3d,0xee,0x4c,0x95,0x0b,0x42,0xfa,0xc3,0x4e,
+    0x08,0x2e,0xa1,0x66,0x28,0xd9,0x24,0xb2,0x76,0x5b,0xa2,0x49,0x6d,0x8b,0xd1,0x25,
+    0x72,0xf8,0xf6,0x64,0x86,0x68,0x98,0x16,0xd4,0xa4,0x5c,0xcc,0x5d,0x65,0xb6,0x92,
+    0x6c,0x70,0x48,0x50,0xfd,0xed,0xb9,0xda,0x5e,0x15,0x46,0x57,0xa7,0x8d,0x9d,0x84,
+    0x90,0xd8,0xab,0x00,0x8c,0xbc,0xd3,0x0a,0xf7,0xe4,0x58,0x05,0xb8,0xb3,0x45,0x06,
+    0xd0,0x2c,0x1e,0x8f,0xca,0x3f,0x0f,0x02,0xc1,0xaf,0xbd,0x03,0x01,0x13,0x8a,0x6b,
+    0x3a,0x91,0x11,0x41,0x4f,0x67,0xdc,0xea,0x97,0xf2,0xcf,0xce,0xf0,0xb4,0xe6,0x73,
+    0x96,0xac,0x74,0x22,0xe7,0xad,0x35,0x85,0xe2,0xf9,0x37,0xe8,0x1c,0x75,0xdf,0x6e,
+    0x47,0xf1,0x1a,0x71,0x1d,0x29,0xc5,0x89,0x6f,0xb7,0x62,0x0e,0xaa,0x18,0xbe,0x1b,
+    0xfc,0x56,0x3e,0x4b,0xc6,0xd2,0x79,0x20,0x9a,0xdb,0xc0,0xfe,0x78,0xcd,0x5a,0xf4,
+    0x1f,0xdd,0xa8,0x33,0x88,0x07,0xc7,0x31,0xb1,0x12,0x10,0x59,0x27,0x80,0xec,0x5f,
+    0x60,0x51,0x7f,0xa9,0x19,0xb5,0x4a,0x0d,0x2d,0xe5,0x7a,0x9f,0x93,0xc9,0x9c,0xef,
+    0xa0,0xe0,0x3b,0x4d,0xae,0x2a,0xf5,0xb0,0xc8,0xeb,0xbb,0x3c,0x83,0x53,0x99,0x61,
+    0x17,0x2b,0x04,0x7e,0xba,0x77,0xd6,0x26,0xe1,0x69,0x14,0x63,0x55,0x21,0x0c,0x7d,
+];
+
+fn gf_mul(mut a: u8, mut b: u8) -> u8 {
+    let mut r = 0u8;
+    while b != 0 {
+        if b & 1 != 0 {
+            r ^= a;
+        }
+        let hi = a & 0x80;
+        a <<= 1;
+        if hi != 0 {
+            a ^= 0x1b;
+        }
+        b >>= 1;
+    }
+    r
+}
+
+fn aes_expand_key(key: &[u8]) -> Option<(Vec<[u8; 4]>, usize)> {
+    let nk = match key.len() {
+        16 => 4,
+        24 => 6,
+        32 => 8,
+        _ => return None,
+    };
+    let nr = nk + 6;
+    let total = 4 * (nr + 1);
+    let rcon: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+    let mut w = Vec::with_capacity(total);
+    for i in 0..nk {
+        w.push([key[4 * i], key[4 * i + 1], key[4 * i + 2], key[4 * i + 3]]);
+    }
+    for i in nk..total {
+        let mut t = w[i - 1];
+        if i % nk == 0 {
+            t = [AES_SBOX[t[1] as usize] ^ rcon[i / nk - 1], AES_SBOX[t[2] as usize], AES_SBOX[t[3] as usize], AES_SBOX[t[0] as usize]];
+        } else if nk > 6 && i % nk == 4 {
+            t = [AES_SBOX[t[0] as usize], AES_SBOX[t[1] as usize], AES_SBOX[t[2] as usize], AES_SBOX[t[3] as usize]];
+        }
+        let p = w[i - nk];
+        w.push([p[0] ^ t[0], p[1] ^ t[1], p[2] ^ t[2], p[3] ^ t[3]]);
+    }
+    Some((w, nr))
+}
+
+fn aes_decrypt_block(blk: &[u8; 16], w: &[[u8; 4]], nr: usize) -> [u8; 16] {
+    let mut s = *blk;
+    let add_rk = |st: &mut [u8; 16], round: usize| {
+        for c in 0..4 {
+            let kw = w[4 * round + c];
+            st[4 * c] ^= kw[0];
+            st[4 * c + 1] ^= kw[1];
+            st[4 * c + 2] ^= kw[2];
+            st[4 * c + 3] ^= kw[3];
+        }
+    };
+    let inv_sr = |st: [u8; 16]| -> [u8; 16] {
+        [
+            st[0], st[13], st[10], st[7], st[4], st[1], st[14], st[11],
+            st[8], st[5], st[2], st[15], st[12], st[9], st[6], st[3],
+        ]
+    };
+    add_rk(&mut s, nr);
+    for r in (1..nr).rev() {
+        s = inv_sr(s);
+        for b in &mut s {
+            *b = AES_INV_SBOX[*b as usize];
+        }
+        add_rk(&mut s, r);
+        for c in 0..4 {
+            let (a0, a1, a2, a3) = (s[4 * c], s[4 * c + 1], s[4 * c + 2], s[4 * c + 3]);
+            s[4 * c] = gf_mul(a0, 14) ^ gf_mul(a1, 11) ^ gf_mul(a2, 13) ^ gf_mul(a3, 9);
+            s[4 * c + 1] = gf_mul(a0, 9) ^ gf_mul(a1, 14) ^ gf_mul(a2, 11) ^ gf_mul(a3, 13);
+            s[4 * c + 2] = gf_mul(a0, 13) ^ gf_mul(a1, 9) ^ gf_mul(a2, 14) ^ gf_mul(a3, 11);
+            s[4 * c + 3] = gf_mul(a0, 11) ^ gf_mul(a1, 13) ^ gf_mul(a2, 9) ^ gf_mul(a3, 14);
+        }
+    }
+    s = inv_sr(s);
+    for b in &mut s {
+        *b = AES_INV_SBOX[*b as usize];
+    }
+    add_rk(&mut s, 0);
+    s
+}
+
+fn aes_decrypt_native(input: &str, key_str: &str, iv_str: &str, transformation: &str, enc: &str) -> Option<String> {
+    let ct: Vec<u8> = if enc.eq_ignore_ascii_case("hex") {
+        let clean: String = input.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+        if clean.len() < 32 || clean.len() % 2 != 0 {
+            return None;
+        }
+        (0..clean.len())
+            .step_by(2)
+            .filter_map(|i| u8::from_str_radix(&clean[i..i + 2], 16).ok())
+            .collect()
+    } else {
+        let cleaned: String = input.chars().filter(|c| !c.is_whitespace()).collect();
+        base64::engine::general_purpose::STANDARD
+            .decode(cleaned.as_bytes())
+            .ok()?
+    };
+    if ct.len() < 16 {
+        return None;
+    }
+    let key_bytes = key_str.as_bytes();
+    let padded_key: Vec<u8> = match key_bytes.len() {
+        16 | 24 | 32 => key_bytes.to_vec(),
+        n if n < 16 => { let mut k = key_bytes.to_vec(); k.resize(16, 0); k }
+        n if n < 24 => { let mut k = key_bytes.to_vec(); k.resize(24, 0); k }
+        _ => key_bytes[..32].to_vec(),
+    };
+    let (w, nr) = aes_expand_key(&padded_key)?;
+    let is_ecb = transformation.to_ascii_uppercase().contains("/ECB/");
+    let mut prev = [0u8; 16];
+    let iv_bytes = iv_str.as_bytes();
+    let copy_len = iv_bytes.len().min(16);
+    prev[..copy_len].copy_from_slice(&iv_bytes[..copy_len]);
+
+    let blocks = ct.len() / 16;
+    let mut out = Vec::with_capacity(blocks * 16);
+    for b in 0..blocks {
+        let blk: [u8; 16] = ct[b * 16..(b + 1) * 16].try_into().ok()?;
+        let mut dec = aes_decrypt_block(&blk, &w, nr);
+        if !is_ecb {
+            for i in 0..16 {
+                dec[i] ^= prev[i];
+            }
+            prev = blk;
+        }
+        out.extend_from_slice(&dec);
+    }
+    if !transformation.to_ascii_uppercase().contains("NOPADDING") {
+        if let Some(&pad) = out.last() {
+            let p = pad as usize;
+            if p >= 1 && p <= 16 && out.len() >= p && out[out.len() - p..].iter().all(|&x| x == pad) {
+                out.truncate(out.len() - p);
+            }
+        }
+    }
+    Some(String::from_utf8_lossy(&out).into_owned())
+}
+
+#[cfg(test)]
+mod aes_tests {
+    use super::*;
+
+    #[test]
+    fn fips197_aes128_decrypt_vector() {
+        let key: [u8; 16] = [
+            0x2b, 0x7e, 0x15, 0x16, 0x28, 0xae, 0xd2, 0xa6,
+            0xab, 0xf7, 0x15, 0x88, 0x09, 0xcf, 0x4f, 0x3c,
+        ];
+        let ct: [u8; 16] = [
+            0x39, 0x25, 0x84, 0x1d, 0x02, 0xdc, 0x09, 0xfb,
+            0xdc, 0x11, 0x85, 0x97, 0x19, 0x6a, 0x0b, 0x32,
+        ];
+        let expected_pt: [u8; 16] = [
+            0x32, 0x43, 0xf6, 0xa8, 0x88, 0x5a, 0x30, 0x8d,
+            0x31, 0x31, 0x98, 0xa2, 0xe0, 0x37, 0x07, 0x34,
+        ];
+        let (w, nr) = aes_expand_key(&key).unwrap();
+        assert_eq!(nr, 10);
+        assert_eq!(aes_decrypt_block(&ct, &w, nr), expected_pt);
+    }
 }
 
 pub fn split_rule_and_js(raw: &str) -> (&str, Option<&str>, &str) {

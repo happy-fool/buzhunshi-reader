@@ -565,6 +565,17 @@ pub async fn comic_fetch_remote_image(
         .send()
         .await
         .map_err(|e| format!("拉取漫画图片失败: {e}"))?;
+    // Auto-retry once WITHOUT Referer if a CDN rejects third-party Referers with 401/403
+    let resp = if matches!(resp.status().as_u16(), 401 | 403) && !has_custom_referer {
+        client
+            .get(trimmed)
+            .header(USER_AGENT, COMIC_UA)
+            .send()
+            .await
+            .unwrap_or(resp)
+    } else {
+        resp
+    };
     if !resp.status().is_success() {
         return Err(format!("漫画图片返回 HTTP {}", resp.status().as_u16()));
     }
@@ -574,6 +585,16 @@ pub async fn comic_fetch_remote_image(
         .map_err(|e| format!("读取漫画图片数据失败: {e}"))?;
     if bytes.is_empty() || bytes.len() > 20 * 1024 * 1024 {
         return Err("漫画图片为空或超过 20 MB".to_string());
+    }
+    let head_trim = bytes
+        .iter()
+        .skip_while(|b| b.is_ascii_whitespace())
+        .take(16)
+        .copied()
+        .collect::<Vec<u8>>();
+    let head_low = String::from_utf8_lossy(&head_trim).to_ascii_lowercase();
+    if head_low.starts_with("<!doctype") || head_low.starts_with("<html") {
+        return Err("图床返回了 HTML 页面而非图片（可能触发防盗链、需要代理或登录 Cookie）".to_string());
     }
     let ext = detect_image_mime_ext(&bytes).map(|(_, e)| e).unwrap_or("jpg");
     let out_path = img_dir.join(format!("{key}.{ext}"));

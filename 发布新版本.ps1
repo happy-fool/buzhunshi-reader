@@ -18,7 +18,13 @@ $diff = git status --porcelain
 if ($diff) {
   git commit -m "release: $tag"
 }
-git push -u origin main
+$inet = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings" -ErrorAction SilentlyContinue
+if ($inet.ProxyEnable -eq 1 -and $inet.ProxyServer) {
+  $px = if ($inet.ProxyServer -match '^https?://') { $inet.ProxyServer } else { "http://$($inet.ProxyServer)" }
+  git -c http.proxy=$px -c https.proxy=$px push -u origin main
+} else {
+  git push -u origin main
+}
 
 Write-Host ">>> 发布 GitHub Release $tag 并上传附件..." -ForegroundColor Cyan
 $asciiCopy = Join-Path $env:TEMP "buzhunshi-reader-$tag.exe"

@@ -9,7 +9,7 @@ assets = dist / 'assets'
 assets.mkdir(parents=True, exist_ok=True)
 
 reader_name = '不准时阅读'
-reader_version = 'v3.13.0 全格式发现与伪装版'
+reader_version = 'v3.13.1 图源增强与自动更新版'
 
 s = (root / 'index.js').read_text('utf8')
 
