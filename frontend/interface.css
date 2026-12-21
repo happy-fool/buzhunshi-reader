@@ -174,12 +174,12 @@
   .suite-panel .adv-right { border-left: 0; border-top: 1px solid var(--border); padding-top: 14px }
   .suite-panel .adv-switches { grid-template-columns: 1fr }
 }
-.ann-selection-popup.ann-selection-popup { width: max-content !important; max-width: min(410px,calc(100vw - 16px)) !important }
+.ann-selection-popup.ann-selection-popup { width: max-content !important; max-width: min(520px,calc(100vw - 16px)) !important }
 .ann-selection-popup .ann-actions button { min-height: 30px; padding-inline: 9px }
 .ann-selection-popup .ann-actions button[data-s=highlight] { background: color-mix(in srgb,currentColor 14%,transparent); font-weight: 650 }
 .ann-selection-popup .ann-colors { border-top: 1px solid #8884; padding-top: 10px }
 .ann-selection-popup .ann-colors button[aria-pressed=true] { outline-offset: 2px }
-.ann-selection-popup [data-s=close] { margin-left: auto }
+.ann-selection-popup [data-s=close] { margin-left: 2px }
 
 .reader-container .welcome {
   box-sizing: border-box; padding: clamp(24px,7vh,80px) clamp(16px,4vw,40px);

@@ -161,6 +161,35 @@ pub struct DebugSourceResult {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ComicDebugStage {
+    pub ok: bool,
+    pub elapsed_ms: u64,
+    pub summary: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComicDebugResult {
+    pub ok: bool,
+    pub elapsed_ms: u64,
+    pub stage1_search: ComicDebugStage,
+    pub stage2_toc: ComicDebugStage,
+    pub stage3_images: ComicDebugStage,
+    pub stage4_preview: ComicDebugStage,
+    pub sample_book_title: String,
+    pub sample_book_url: String,
+    pub sample_chapter_title: String,
+    pub sample_chapter_url: String,
+    pub image_count: usize,
+    pub sample_image_urls: Vec<String>,
+    pub preview_url: Option<String>,
+    pub header_detected: bool,
+    pub logs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LoginCookieSyncResult {
     pub count: usize,
     pub names: Vec<String>,
@@ -1079,15 +1108,44 @@ pub(crate) fn parse_loose_json_options(candidate: &str) -> Option<Value> {
 
 pub(crate) fn parse_legado_url_spec(raw: &str, base_url: &str, key: Option<&str>, page: usize) -> RequestSpec {
     let trimmed = raw.trim();
-    let mut url_part = trimmed;
+    let mut url_without_at_header = trimmed.to_string();
+    let mut at_headers: HashMap<String, String> = HashMap::new();
+
+    // 0. Strip & parse YiCiYuan `@Header:{Referer:"...", "User-Agent":"..."}` syntax on any URL
+    let low = trimmed.to_ascii_lowercase();
+    if let Some(pos) = low.find("@header:{") {
+        let json_candidate = trimmed[pos + 8..].trim();
+        let before = trimmed[..pos].trim();
+        if let Some(Value::Object(map)) = parse_loose_json_options(json_candidate) {
+            for (k, v) in map {
+                if let Some(vs) = v.as_str() {
+                    at_headers.insert(k, vs.to_string());
+                }
+            }
+            url_without_at_header = before.to_string();
+        } else if let Some(close_rel) = json_candidate.find('}') {
+            let sliced = &json_candidate[..=close_rel];
+            if let Some(Value::Object(map)) = parse_loose_json_options(sliced) {
+                for (k, v) in map {
+                    if let Some(vs) = v.as_str() {
+                        at_headers.insert(k, vs.to_string());
+                    }
+                }
+            }
+            let after = json_candidate[close_rel + 1..].trim();
+            url_without_at_header = format!("{before}{after}");
+        }
+    }
+
+    let mut url_part = url_without_at_header.as_str();
     let mut opts_json: Option<Value> = None;
 
     // Scan all comma positions so URLs containing commas before `,{...}` still parse options cleanly
-    for (comma_pos, _) in trimmed.match_indices(',') {
-        let after_comma = trimmed[comma_pos + 1..].trim();
+    for (comma_pos, _) in url_without_at_header.match_indices(',') {
+        let after_comma = url_without_at_header[comma_pos + 1..].trim();
         if after_comma.starts_with('{') {
             if let Some(val) = parse_loose_json_options(after_comma) {
-                url_part = trimmed[..comma_pos].trim();
+                url_part = url_without_at_header[..comma_pos].trim();
                 opts_json = Some(val);
                 break;
             }
@@ -1100,7 +1158,7 @@ pub(crate) fn parse_legado_url_spec(raw: &str, base_url: &str, key: Option<&str>
         method: "GET".to_string(),
         body: None,
         charset: None,
-        headers: HashMap::new(),
+        headers: at_headers,
     };
 
     if let Some(opts) = opts_json {
@@ -1175,6 +1233,11 @@ fn resolve_url(base: &str, rel: &str) -> String {
     }
     if r.starts_with("http://") || r.starts_with("https://") {
         return r.to_string();
+    }
+    let low = r.to_ascii_lowercase();
+    if let Some(pos) = low.find("@header:{") {
+        let (path, rest) = r.split_at(pos);
+        return format!("{}{}", resolve_url(base, path), rest);
     }
     if let Some((path,opts))=r.split_once(",{") {
         return format!("{},{{{}",resolve_url(base,path),opts);
@@ -3319,6 +3382,7 @@ fn sync_cookies_from_webview(app: &AppHandle, target_url: &str) -> Result<LoginC
     if !pairs.is_empty() {
         let joined = pairs.join("; ");
         crate::legado_js::set_cookie_for_url(target_url, &joined);
+        let _ = app.emit("legado-auth-updated", target_url);
         Ok(LoginCookieSyncResult {
             count: names.len(),
             names,
@@ -3398,6 +3462,354 @@ pub fn legado_set_source_cookie(
 pub fn legado_get_source_cookie(app: AppHandle, source_url: String) -> String {
     ensure_cookie_store_loaded(&app);
     crate::legado_js::get_cookie_header(&source_url).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn legado_list_auth_status(app: AppHandle) -> HashMap<String, Vec<String>> {
+    ensure_cookie_store_loaded(&app);
+    crate::legado_js::list_cookie_domains()
+}
+
+#[tauri::command]
+pub fn legado_clear_source_cookie(app: AppHandle, source_url: String) -> bool {
+    ensure_cookie_store_loaded(&app);
+    crate::legado_js::remove_cookie_for_url(&source_url);
+    true
+}
+
+#[tauri::command]
+pub async fn legado_debug_comic_source(
+    app: AppHandle,
+    source: LegadoSource,
+    keyword: Option<String>,
+) -> ComicDebugResult {
+    ensure_cookie_store_loaded(&app);
+    let total_started = Instant::now();
+    let kw = keyword.unwrap_or_default().trim().to_string();
+    let mut logs: Vec<String> = Vec::new();
+    logs.push(format!(
+        "=== 漫画图源全链路 4 步调试：{} ({}) ===",
+        source.book_source_name, source.book_source_url
+    ));
+
+    let empty_stage = |summary: &str| ComicDebugStage {
+        ok: false,
+        elapsed_ms: 0,
+        summary: summary.to_string(),
+        detail: String::new(),
+    };
+
+    // Stage 1: Search (or fallback to explore if searchUrl is empty)
+    let s1_start = Instant::now();
+    let mut sample_book_title = String::new();
+    let mut sample_book_url = String::new();
+    let stage1_search = if source
+        .search_url
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+        && !kw.is_empty()
+    {
+        let res = legado_debug_source(app.clone(), source.clone(), Some(kw.clone())).await;
+        logs.push("── ① 搜索测试 ──".to_string());
+        logs.extend(res.logs.clone());
+        if let Some(first) = res.sample_items.first() {
+            sample_book_title = first.name.clone();
+            sample_book_url = first.book_url.clone();
+        }
+        ComicDebugStage {
+            ok: res.ok && !sample_book_url.is_empty(),
+            elapsed_ms: s1_start.elapsed().as_millis() as u64,
+            summary: if res.ok {
+                format!("搜索命中 {} 本 · 示例《{}》", res.count, sample_book_title)
+            } else {
+                "搜索未命中结果".to_string()
+            },
+            detail: sample_book_url.clone(),
+        }
+    } else if source
+        .explore_url
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+    {
+        logs.push("── ① 发现列表测试（未填搜索词或无 searchUrl）──".to_string());
+        match legado_explore_categories(source.clone()).await {
+            Ok(cats) => {
+                if let Some(first_cat) = cats.into_iter().find(|c| !c.is_header && !c.url.trim().is_empty()) {
+                    logs.push(format!("发现分类：{} -> {}", first_cat.title, first_cat.url));
+                    match legado_explore_fetch(source.clone(), first_cat.url.clone(), Some(1)).await {
+                        Ok(items) if !items.is_empty() => {
+                            sample_book_title = items[0].name.clone();
+                            sample_book_url = items[0].book_url.clone();
+                            logs.push(format!("发现命中 {} 本 · 选取《{}》", items.len(), sample_book_title));
+                            ComicDebugStage {
+                                ok: true,
+                                elapsed_ms: s1_start.elapsed().as_millis() as u64,
+                                summary: format!("发现命中 {} 本 · 示例《{}》", items.len(), sample_book_title),
+                                detail: sample_book_url.clone(),
+                            }
+                        }
+                        Ok(_) => {
+                            logs.push("发现分类返回 0 条结果".to_string());
+                            ComicDebugStage {
+                                ok: false,
+                                elapsed_ms: s1_start.elapsed().as_millis() as u64,
+                                summary: "发现分类未返回条目".to_string(),
+                                detail: first_cat.url,
+                            }
+                        }
+                        Err(e) => {
+                            logs.push(format!("发现请求失败：{e}"));
+                            ComicDebugStage {
+                                ok: false,
+                                elapsed_ms: s1_start.elapsed().as_millis() as u64,
+                                summary: "发现请求失败".to_string(),
+                                detail: e,
+                            }
+                        }
+                    }
+                } else {
+                    logs.push("未解析到可请求的发现分类".to_string());
+                    empty_stage("无可用发现分类")
+                }
+            }
+            Err(e) => {
+                logs.push(format!("解析发现分类失败：{e}"));
+                ComicDebugStage {
+                    ok: false,
+                    elapsed_ms: s1_start.elapsed().as_millis() as u64,
+                    summary: "解析发现分类失败".to_string(),
+                    detail: e,
+                }
+            }
+        }
+    } else {
+        logs.push("❌ 图源未配置 searchUrl 或 exploreUrl".to_string());
+        empty_stage("未配置搜索或发现地址")
+    };
+
+    if !stage1_search.ok || sample_book_url.is_empty() {
+        return ComicDebugResult {
+            ok: false,
+            elapsed_ms: total_started.elapsed().as_millis() as u64,
+            stage1_search,
+            stage2_toc: empty_stage("等待阶段 ① 成功"),
+            stage3_images: empty_stage("等待阶段 ② 成功"),
+            stage4_preview: empty_stage("等待阶段 ③ 成功"),
+            sample_book_title,
+            sample_book_url,
+            sample_chapter_title: String::new(),
+            sample_chapter_url: String::new(),
+            image_count: 0,
+            sample_image_urls: Vec::new(),
+            preview_url: None,
+            header_detected: false,
+            logs,
+        };
+    }
+
+    // Stage 2: Detail & TOC
+    let s2_start = Instant::now();
+    logs.push(format!("── ② 详情与目录测试：{} ──", sample_book_url));
+    let mut sample_chapter_title = String::new();
+    let mut sample_chapter_url = String::new();
+    let stage2_toc = match legado_book_detail(source.clone(), sample_book_url.clone()).await {
+        Ok(detail) if !detail.chapters.is_empty() => {
+            if !detail.name.trim().is_empty() {
+                sample_book_title = detail.name.clone();
+            }
+            sample_chapter_title = detail.chapters[0].title.clone();
+            sample_chapter_url = detail.chapters[0].url.clone();
+            logs.push(format!(
+                "✓ 目录解析成功：共 {} 话 · 选取「{}」({})",
+                detail.chapters.len(),
+                sample_chapter_title,
+                sample_chapter_url
+            ));
+            ComicDebugStage {
+                ok: true,
+                elapsed_ms: s2_start.elapsed().as_millis() as u64,
+                summary: format!("解析到 {} 话 · 首话「{}」", detail.chapters.len(), sample_chapter_title),
+                detail: sample_chapter_url.clone(),
+            }
+        }
+        Ok(_) => {
+            logs.push("❌ 目录解析成功但章节数为 0（请检查 ruleToc.chapterList）".to_string());
+            ComicDebugStage {
+                ok: false,
+                elapsed_ms: s2_start.elapsed().as_millis() as u64,
+                summary: "目录为空（0 话）".to_string(),
+                detail: "请检查 ruleToc.chapterList 与 tocUrl".to_string(),
+            }
+        }
+        Err(e) => {
+            logs.push(format!("❌ 详情与目录请求失败：{e}"));
+            ComicDebugStage {
+                ok: false,
+                elapsed_ms: s2_start.elapsed().as_millis() as u64,
+                summary: "目录加载失败".to_string(),
+                detail: e,
+            }
+        }
+    };
+
+    if !stage2_toc.ok || sample_chapter_url.is_empty() {
+        return ComicDebugResult {
+            ok: false,
+            elapsed_ms: total_started.elapsed().as_millis() as u64,
+            stage1_search,
+            stage2_toc,
+            stage3_images: empty_stage("等待阶段 ② 成功"),
+            stage4_preview: empty_stage("等待阶段 ③ 成功"),
+            sample_book_title,
+            sample_book_url,
+            sample_chapter_title,
+            sample_chapter_url,
+            image_count: 0,
+            sample_image_urls: Vec::new(),
+            preview_url: None,
+            header_detected: false,
+            logs,
+        };
+    }
+
+    // Stage 3: Chapter Image List Extraction
+    let s3_start = Instant::now();
+    logs.push(format!("── ③ 章节图集提取测试：{} ──", sample_chapter_url));
+    let mut image_urls: Vec<String> = Vec::new();
+    let mut header_detected = false;
+    let stage3_images = match legado_fetch_chapter(source.clone(), sample_chapter_url.clone()).await {
+        Ok(raw_text) => {
+            let stripped = raw_text.strip_prefix("__COMIC_IMAGES__\n").unwrap_or(&raw_text);
+            for line in stripped.lines() {
+                let t = line.trim();
+                if t.starts_with("http://") || t.starts_with("https://") || t.starts_with("data:image/") {
+                    let low = t.to_ascii_lowercase();
+                    if low.contains("@header:{") || low.contains(",{\"headers\"") || low.contains(",{'headers'") {
+                        header_detected = true;
+                    }
+                    image_urls.push(t.to_string());
+                }
+            }
+            if !image_urls.is_empty() {
+                logs.push(format!(
+                    "✓ 提取到 {} 张漫画图片{}",
+                    image_urls.len(),
+                    if header_detected { "（检测到 @Header / headers 请求头指令）" } else { "" }
+                ));
+                for (i, u) in image_urls.iter().take(3).enumerate() {
+                    logs.push(format!("  图 {}: {}", i + 1, u));
+                }
+                ComicDebugStage {
+                    ok: true,
+                    elapsed_ms: s3_start.elapsed().as_millis() as u64,
+                    summary: format!(
+                        "提取到 {} 张图片{}",
+                        image_urls.len(),
+                        if header_detected { " · 含自定义 Header" } else { "" }
+                    ),
+                    detail: image_urls[0].clone(),
+                }
+            } else {
+                logs.push(format!(
+                    "❌ 未从章节正文中提取到图片 URL（正文长度 {} 字节，片段：{}）",
+                    raw_text.len(),
+                    raw_text.chars().take(160).collect::<String>()
+                ));
+                ComicDebugStage {
+                    ok: false,
+                    elapsed_ms: s3_start.elapsed().as_millis() as u64,
+                    summary: "未提取到图片链接".to_string(),
+                    detail: "请检查 ruleContent.content 图片提取规则".to_string(),
+                }
+            }
+        }
+        Err(e) => {
+            logs.push(format!("❌ 章节正文拉取失败：{e}"));
+            ComicDebugStage {
+                ok: false,
+                elapsed_ms: s3_start.elapsed().as_millis() as u64,
+                summary: "章节拉取失败".to_string(),
+                detail: e,
+            }
+        }
+    };
+
+    if !stage3_images.ok || image_urls.is_empty() {
+        return ComicDebugResult {
+            ok: false,
+            elapsed_ms: total_started.elapsed().as_millis() as u64,
+            stage1_search,
+            stage2_toc,
+            stage3_images,
+            stage4_preview: empty_stage("等待阶段 ③ 成功"),
+            sample_book_title,
+            sample_book_url,
+            sample_chapter_title,
+            sample_chapter_url,
+            image_count: 0,
+            sample_image_urls: Vec::new(),
+            preview_url: None,
+            header_detected,
+            logs,
+        };
+    }
+
+    // Stage 4: Live First-Image Anti-Hotlink Proxy Fetch & Preview
+    let s4_start = Instant::now();
+    let first_img = image_urls[0].clone();
+    logs.push(format!("── ④ 首图防盗链拉图实测：{} ──", first_img));
+    let mut preview_url = None;
+    let stage4_preview = match crate::media::comic_fetch_remote_image(
+        app.clone(),
+        "comic_debug".to_string(),
+        first_img.clone(),
+        Some(sample_chapter_url.clone()),
+        Some(source.clone()),
+        Some(true),
+    )
+    .await
+    {
+        Ok(local_url) => {
+            logs.push(format!("✓ 首图下载校验通过 -> {}", local_url));
+            preview_url = Some(local_url.clone());
+            ComicDebugStage {
+                ok: true,
+                elapsed_ms: s4_start.elapsed().as_millis() as u64,
+                summary: "首图拉取校验通过（已生成本地预览）".to_string(),
+                detail: local_url,
+            }
+        }
+        Err(e) => {
+            logs.push(format!("❌ 首图拉取失败：{e}"));
+            ComicDebugStage {
+                ok: false,
+                elapsed_ms: s4_start.elapsed().as_millis() as u64,
+                summary: "首图拉取失败".to_string(),
+                detail: e,
+            }
+        }
+    };
+
+    let all_ok = stage1_search.ok && stage2_toc.ok && stage3_images.ok && stage4_preview.ok;
+    ComicDebugResult {
+        ok: all_ok,
+        elapsed_ms: total_started.elapsed().as_millis() as u64,
+        stage1_search,
+        stage2_toc,
+        stage3_images,
+        stage4_preview,
+        sample_book_title,
+        sample_book_url,
+        sample_chapter_title,
+        sample_chapter_url,
+        image_count: image_urls.len(),
+        sample_image_urls: image_urls.into_iter().take(6).collect(),
+        preview_url,
+        header_detected,
+        logs,
+    }
 }
 
 #[tauri::command]
@@ -4652,6 +5064,33 @@ mod compatibility_tests {
         "#;
         let out_aes = crate::legado_js::eval_legado_js(aes_js, "", None, &mut jctx).unwrap();
         assert_eq!(out_aes.text, "true");
+    }
+
+    #[test]
+    fn yiciyuan_at_header_and_auth_status() {
+        // 1. `@Header:{...}` on searchUrl with pagination variant `{,_p{{page}}}`
+        let raw = r#"https://comic.example.com/s/{{key}}{,_p{{page}}}.html@Header:{Referer:"https://comic.example.com/", "User-Agent":"CustomComicUA/1.0"}"#;
+        let spec = parse_legado_url_spec(raw, "https://comic.example.com", Some("测试"), 1);
+        assert_eq!(spec.url, "https://comic.example.com/s/%E6%B5%8B%E8%AF%95.html");
+        assert_eq!(spec.headers.get("Referer").map(String::as_str), Some("https://comic.example.com/"));
+        assert_eq!(spec.headers.get("User-Agent").map(String::as_str), Some("CustomComicUA/1.0"));
+
+        // 2. Relative URL preserving `@Header:{...}`
+        let rel = resolve_url("https://comic.example.com/cat/", r#"/book/123@Header:{Referer:"https://comic.example.com/cat/"}"#);
+        assert!(rel.starts_with("https://comic.example.com/book/123@Header:"));
+        let spec2 = parse_legado_url_spec(&rel, "https://comic.example.com", None, 1);
+        assert_eq!(spec2.url, "https://comic.example.com/book/123");
+        assert_eq!(spec2.headers.get("Referer").map(String::as_str), Some("https://comic.example.com/cat/"));
+
+        // 3. Cookie auth status list & clear
+        crate::legado_js::set_cookie_for_url("https://auth-test.example.invalid", "sid=abc123; token=xyz");
+        let domains = crate::legado_js::list_cookie_domains();
+        let keys = domains.get("auth-test.example.invalid").expect("auth domain missing");
+        assert!(keys.contains(&"sid".to_string()));
+        assert!(keys.contains(&"token".to_string()));
+        crate::legado_js::remove_cookie_for_url("https://auth-test.example.invalid");
+        let domains_after = crate::legado_js::list_cookie_domains();
+        assert!(!domains_after.contains_key("auth-test.example.invalid"));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

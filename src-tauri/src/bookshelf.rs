@@ -141,6 +141,78 @@ pub fn bookshelf_save_meta(app: AppHandle, meta: BookshelfMeta) -> Result<bool, 
     Ok(true)
 }
 
+/// Remove temporary remote cover files (`r_*`) that are NOT referenced by any book on the bookshelf.
+pub(crate) fn cleanup_orphan_remote_covers_in_dir(
+    root: &Path,
+    active_paths: Option<&[String]>,
+) -> usize {
+    let meta_path = root.join("bookshelf_meta.json");
+    let mut meta: BookshelfMeta = fs::read_to_string(&meta_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+
+    // If caller provides the exact active bookshelf filepaths, prune stale entries for removed online books
+    if let Some(active) = active_paths {
+        let active_set: std::collections::HashSet<&str> = active.iter().map(String::as_str).collect();
+        let before = meta.books.len();
+        meta.books.retain(|fp, entry| {
+            if active_set.contains(fp.as_str()) {
+                return true;
+            }
+            // Drop stale online book metadata once removed from bookshelf so its cover is also cleaned
+            !(entry.is_online || fp.starts_with("legado-book:"))
+        });
+        if meta.books.len() != before {
+            if let Ok(json) = serde_json::to_string_pretty(&meta) {
+                let _ = fs::write(&meta_path, json);
+            }
+        }
+    }
+
+    let keep_covers: std::collections::HashSet<String> = meta
+        .books
+        .values()
+        .filter_map(|e| e.cover_file.clone())
+        .collect();
+
+    let dir = root.join("covers");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        // Only purge unreferenced remote search/discovery covers (`r_*`)
+        if name.starts_with("r_") && !keep_covers.contains(name) && fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+pub fn cleanup_orphan_remote_covers(app: &AppHandle, active_paths: Option<&[String]>) -> usize {
+    let Ok(root) = app_root(app) else {
+        return 0;
+    };
+    cleanup_orphan_remote_covers_in_dir(&root, active_paths)
+}
+
+#[tauri::command]
+pub fn bookshelf_cleanup_unused_covers(
+    app: AppHandle,
+    active_paths: Vec<String>,
+) -> Result<usize, String> {
+    let root = app_root(&app)?;
+    Ok(cleanup_orphan_remote_covers_in_dir(&root, Some(&active_paths)))
+}
+
 /* ============================================================================
    Cover Cache & Extraction Commands (Remote Proxy / EPUB Extract / Local Pick)
    ============================================================================ */
@@ -757,4 +829,51 @@ pub fn online_clear_all_cache(
         cleared_covers,
         freed_bytes,
     })
+}
+
+#[cfg(test)]
+mod cover_cleanup_tests {
+    use super::*;
+
+    #[test]
+    fn orphan_remote_covers_are_purged_while_shelved_and_custom_survive() {
+        let tmp = std::env::temp_dir().join(format!("buzhunshi_cov_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let cov_dir = tmp.join("covers");
+        fs::create_dir_all(&cov_dir).unwrap();
+
+        fs::write(cov_dir.join("r_kept.jpg"), b"kept").unwrap();
+        fs::write(cov_dir.join("r_orphan.jpg"), b"orphan").unwrap();
+        fs::write(cov_dir.join("r_removed.jpg"), b"removed").unwrap();
+        fs::write(cov_dir.join("c_custom.png"), b"custom").unwrap();
+
+        let mut meta = BookshelfMeta::default();
+        meta.books.insert(
+            "legado-book:lg_0001".to_string(),
+            BookMetaEntry {
+                cover_file: Some("r_kept.jpg".to_string()),
+                is_online: true,
+                ..Default::default()
+            },
+        );
+        meta.books.insert(
+            "legado-book:lg_0002".to_string(),
+            BookMetaEntry {
+                cover_file: Some("r_removed.jpg".to_string()),
+                is_online: true,
+                ..Default::default()
+            },
+        );
+        fs::write(tmp.join("bookshelf_meta.json"), serde_json::to_string(&meta).unwrap()).unwrap();
+
+        // Only lg_0001 is still on the bookshelf; lg_0002 was removed and r_orphan was never opened
+        let removed = cleanup_orphan_remote_covers_in_dir(&tmp, Some(&["legado-book:lg_0001".to_string()]));
+        assert_eq!(removed, 2);
+        assert!(cov_dir.join("r_kept.jpg").is_file());
+        assert!(cov_dir.join("c_custom.png").is_file());
+        assert!(!cov_dir.join("r_orphan.jpg").exists());
+        assert!(!cov_dir.join("r_removed.jpg").exists());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

@@ -941,27 +941,37 @@
 .ann-selection-popup .ann-actions {
   gap: 6px !important;
 }
-.ann-selection-popup .ann-actions button {
-  min-height: 31px;
-  padding: 5px 11px !important;
+.ann-selection-popup .ann-actions button,
+.ann-selection-popup .ann-close-btn,
+.ann-selection-popup [data-s="clean-apply"] {
+  min-height: 30px;
+  padding: 5px 10px !important;
   border: 1px solid color-mix(in srgb, currentColor 14%, transparent) !important;
   border-radius: 8px !important;
   background: color-mix(in srgb, currentColor 6%, transparent) !important;
   font-size: 13px;
   font-weight: 500;
+  cursor: pointer;
   transition:
     background-color var(--dur-fast) ease,
     border-color var(--dur-fast) ease,
     transform var(--dur-fast) var(--ease-spring);
 }
-.ann-selection-popup .ann-actions button:hover {
+.ann-selection-popup .ann-close-btn {
+  padding: 0 !important;
+}
+.ann-selection-popup .ann-actions button:hover,
+.ann-selection-popup .ann-close-btn:hover,
+.ann-selection-popup [data-s="clean-apply"]:hover {
   background: color-mix(in srgb, currentColor 13%, transparent) !important;
   transform: translateY(-1px);
 }
-.ann-selection-popup .ann-actions button:active {
+.ann-selection-popup .ann-actions button:active,
+.ann-selection-popup .ann-close-btn:active {
   transform: scale(0.94);
 }
-.ann-selection-popup .ann-actions button[data-s="highlight"] {
+.ann-selection-popup .ann-actions button[data-s="highlight"],
+.ann-selection-popup [data-s="clean-apply"] {
   background: color-mix(in srgb, var(--reader-accent, currentColor) 22%, transparent) !important;
   border-color: color-mix(in srgb, var(--reader-accent, currentColor) 45%, transparent) !important;
   font-weight: 650;

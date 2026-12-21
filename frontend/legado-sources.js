@@ -45,12 +45,16 @@ const legadoSaveDir = _(localStorage.getItem(legadoSaveDirKey) || '');
 const legadoDownloading = _(false);
 const legadoDownloadProgress = _(null);
 const legadoLastSaved = _(null);
+const legadoComicFormat = _(localStorage.getItem('xiyue_comic_dl_format') || 'cbz'); // 'cbz' | 'folder'
+const legadoProtectFavs = _(localStorage.getItem('xiyue_legado_protect_favs') !== 'false'); // default true
+const legadoAuthMap = _({}); // { [host]: string[] cookie names }
 
-// Modals (chapter preview with prev/next + single source rule inspector + source group/order editor + source debugger/login + selective collection import)
+// Modals (chapter preview with prev/next + single source rule inspector + source group/order editor + source debugger/login + 4-step comic debugger + selective collection import)
 const legadoPreview = _(null); // { index, title, content, loading, error, isComic, comicPages }
 const legadoInspectSource = _(null);
 const legadoEditSource = _(null); // { bookSourceUrl, bookSourceName, favorite, customOrder, groups: [], newGroup: '' }
 const legadoDebugModal = _(null); // { source, keyword, running, result, cookieText, syncing }
+const legadoComicDebugModal = _(null); // { source, keyword, running, result, cookieText, syncing }
 const legadoImportPicker = _(null); // { sources, skipped, nativeCount, jsCount, comicCount, query, filter, group, selectedMap, page, committing, onCommitted }
 const legadoManageDeleteConfirm = _(false);
 
@@ -278,19 +282,36 @@ function legadoToggleSelectManage(url) {
 async function legadoBatchDeleteSelected() {
   const targets = new Set(legadoManageSelected.value);
   if (!targets.size) return;
-  const next = legadoSources.value.filter(src => !targets.has(src.bookSourceUrl));
+  const protect = legadoProtectFavs.value;
+  let skippedProtected = 0;
+  const actuallyDeleted = new Set();
+  const next = legadoSources.value.filter(src => {
+    if (!targets.has(src.bookSourceUrl)) return true;
+    if (protect && src.favorite) {
+      skippedProtected++;
+      return true;
+    }
+    actuallyDeleted.add(src.bookSourceUrl);
+    return false;
+  });
+  if (!actuallyDeleted.size) {
+    legadoManageDeleteConfirm.value = false;
+    F(`选中的 ${skippedProtected} 个均为受保护的 ★ 收藏书源，请先取消收藏或关闭「保护收藏源」`);
+    return;
+  }
   await legadoPersistSources(next);
   if (legadoSearchScope.value.startsWith('source:')) {
     const scopeUrl = legadoSearchScope.value.slice('source:'.length);
-    if (targets.has(scopeUrl)) legadoSearchScope.value = 'all';
+    if (actuallyDeleted.has(scopeUrl)) legadoSearchScope.value = 'all';
   }
   const nextTests = { ...legadoTestResults.value };
-  for (const u of targets) delete nextTests[u];
+  for (const u of actuallyDeleted) delete nextTests[u];
   legadoTestResults.value = nextTests;
   legadoManageSelected.value = [];
   legadoManageDeleteConfirm.value = false;
-  legadoManageStatus.value = `已删除选中的 ${targets.size} 个书源（当前剩余 ${next.length} 源）。`;
-  F(`已删除选中的 ${targets.size} 个书源`);
+  const protNote = skippedProtected ? `，已保护跳过 ${skippedProtected} 个 ★ 收藏源` : '';
+  legadoManageStatus.value = `已删除 ${actuallyDeleted.size} 个书源${protNote}（当前剩余 ${next.length} 源）。`;
+  F(`已删除 ${actuallyDeleted.size} 个书源${protNote}`);
 }
 
 async function legadoBatchAssignGroup(groupName, remove = false) {
@@ -339,6 +360,64 @@ async function legadoBatchSetEnabled(flag) {
   legadoManageSelected.value = [];
 }
 
+async function legadoRefreshAuthStatus() {
+  try {
+    const map = await C('legado_list_auth_status');
+    if (map && typeof map === 'object') legadoAuthMap.value = map;
+  } catch {}
+}
+
+function legadoSourceHost(url) {
+  try { return new URL(String(url || '').trim()).hostname.toLowerCase(); } catch { return ''; }
+}
+
+function legadoGetSourceAuthKeys(src) {
+  if (!src) return [];
+  const host = legadoSourceHost(src.loginUrl && /^https?:\/\//i.test(src.loginUrl) ? src.loginUrl : src.bookSourceUrl) || legadoSourceHost(src.bookSourceUrl);
+  const srcHost = legadoSourceHost(src.bookSourceUrl);
+  const hosts = [host, srcHost].filter(Boolean);
+  if (!hosts.length) return [];
+  const map = legadoAuthMap.value || {};
+  const found = new Set();
+  for (const [storedHost, names] of Object.entries(map)) {
+    const clean = String(storedHost || '').replace(/^\./, '').toLowerCase();
+    if (!clean || !Array.isArray(names)) continue;
+    for (const h of hosts) {
+      if (clean === h || h.endsWith('.' + clean) || clean.endsWith('.' + h)) {
+        for (const n of names) found.add(n);
+      }
+    }
+  }
+  return [...found];
+}
+
+async function legadoClearAuthForSource(src) {
+  if (!src) return;
+  try {
+    await C('legado_clear_source_cookie', { sourceUrl: src.bookSourceUrl });
+    if (src.loginUrl && /^https?:\/\//i.test(src.loginUrl)) {
+      await C('legado_clear_source_cookie', { sourceUrl: src.loginUrl });
+    }
+    await legadoRefreshAuthStatus();
+    if (legadoDebugModal.value?.source?.bookSourceUrl === src.bookSourceUrl) {
+      legadoDebugModal.value.cookieText = '';
+    }
+    if (legadoComicDebugModal.value?.source?.bookSourceUrl === src.bookSourceUrl) {
+      legadoComicDebugModal.value.cookieText = '';
+    }
+    F(`已清除「${src.bookSourceName}」的登录授权 Cookie`);
+  } catch (err) {
+    F('清除授权失败：' + (err?.message || err));
+  }
+}
+
+function legadoToggleProtectFavs() {
+  const next = !legadoProtectFavs.value;
+  legadoProtectFavs.value = next;
+  localStorage.setItem('xiyue_legado_protect_favs', String(next));
+  F(next ? '已开启「保护收藏源」：清空与删除时自动保留 ★ 收藏书源' : '已关闭「保护收藏源」：允许删除或清空收藏书源');
+}
+
 async function legadoInitSources() {
   if (legadoLoaded.value) return;
   try {
@@ -348,6 +427,7 @@ async function legadoInitSources() {
     console.warn('legado_load_sources failed:', err);
   } finally {
     legadoLoaded.value = true;
+    legadoRefreshAuthStatus();
   }
 }
 
@@ -546,6 +626,11 @@ async function legadoDisableFailedTested() {
 }
 
 async function legadoRemoveSource(sourceUrl) {
+  const target = legadoSources.value.find(item => item.bookSourceUrl === sourceUrl);
+  if (target && target.favorite && legadoProtectFavs.value) {
+    F(`「${target.bookSourceName}」已收藏受保护，请先取消 ★ 收藏或关闭「保护收藏源」`);
+    return;
+  }
   const next = legadoSources.value.filter(item => item.bookSourceUrl !== sourceUrl);
   await legadoPersistSources(next);
   if (legadoSearchScope.value === 'source:' + sourceUrl) legadoSearchScope.value = 'all';
@@ -553,14 +638,24 @@ async function legadoRemoveSource(sourceUrl) {
 
 async function legadoClearAllSources() {
   if (!legadoSources.value.length) return;
-  await legadoPersistSources([]);
+  const kept = legadoProtectFavs.value ? legadoSources.value.filter(item => item.favorite) : [];
+  const removedCount = legadoSources.value.length - kept.length;
+  if (removedCount === 0) {
+    legadoManageStatus.value = `当前全部 ${kept.length} 个书源均为受保护的 ★ 收藏源；如需清空请先关闭「保护收藏源」。`;
+    F('已保护全部 ★ 收藏书源，未执行清空');
+    return;
+  }
+  await legadoPersistSources(kept);
   legadoSearchScope.value = 'all';
   legadoResults.value = [];
   legadoDetailBook.value = null;
   legadoDetailData.value = null;
   legadoTestResults.value = {};
-  legadoManageStatus.value = '已清空全部书源。';
+  legadoManageStatus.value = kept.length
+    ? `已清空 ${removedCount} 个非收藏书源，已自动保护保留 ${kept.length} 个 ★ 收藏书源。`
+    : '已清空全部书源。';
   legadoManageError.value = '';
+  F(kept.length ? `已清空 ${removedCount} 源，保护保留 ${kept.length} 个收藏源` : '已清空全部书源');
 }
 
 async function legadoOpenDebug(src) {
@@ -586,10 +681,53 @@ async function legadoRunDebug() {
     const res = await C('legado_debug_source', { source: dm.source, keyword: dm.keyword || '重生巨龙' });
     dm.result = res;
     try { dm.cookieText = await C('legado_get_source_cookie', { sourceUrl: dm.source.bookSourceUrl }); } catch {}
+    legadoRefreshAuthStatus();
   } catch (err) {
     dm.result = { ok: false, count: 0, elapsedMs: 0, logs: ['调试异常：' + (err?.message || err)], sampleItems: [] };
   } finally {
     dm.running = false;
+  }
+}
+
+async function legadoOpenComicDebug(src) {
+  if (!src) return;
+  let existingCookie = '';
+  try { existingCookie = await C('legado_get_source_cookie', { sourceUrl: src.bookSourceUrl }); } catch {}
+  legadoComicDebugModal.value = {
+    source: src,
+    keyword: legadoQuery.value.trim() || '',
+    running: false,
+    result: null,
+    cookieText: existingCookie || '',
+    syncing: false
+  };
+  await legadoRunComicDebug();
+}
+
+async function legadoRunComicDebug() {
+  const cm = legadoComicDebugModal.value;
+  if (!cm || cm.running) return;
+  cm.running = true;
+  try {
+    const res = await C('legado_debug_comic_source', {
+      source: cm.source,
+      keyword: (cm.keyword || '').trim() || null
+    });
+    cm.result = res;
+    try { cm.cookieText = await C('legado_get_source_cookie', { sourceUrl: cm.source.bookSourceUrl }); } catch {}
+    legadoRefreshAuthStatus();
+  } catch (err) {
+    cm.result = {
+      ok: false,
+      elapsedMs: 0,
+      stage1Search: { ok: false, elapsedMs: 0, summary: '调试执行异常', detail: String(err?.message || err) },
+      stage2Toc: { ok: false, elapsedMs: 0, summary: '未执行', detail: '' },
+      stage3Images: { ok: false, elapsedMs: 0, summary: '未执行', detail: '' },
+      stage4Preview: { ok: false, elapsedMs: 0, summary: '未执行', detail: '' },
+      logs: ['图源调试异常：' + (err?.message || err)]
+    };
+  } finally {
+    cm.running = false;
   }
 }
 
@@ -604,8 +742,8 @@ async function legadoOpenLoginForSource(src) {
   }
 }
 
-async function legadoSyncLoginCookiesForDebug() {
-  const dm = legadoDebugModal.value;
+async function legadoSyncLoginCookiesForModal(modalRef) {
+  const dm = modalRef.value;
   if (!dm || dm.syncing) return;
   dm.syncing = true;
   try {
@@ -615,6 +753,7 @@ async function legadoSyncLoginCookiesForDebug() {
       userAgent: navigator.userAgent || null
     });
     dm.cookieText = await C('legado_get_source_cookie', { sourceUrl: dm.source.bookSourceUrl });
+    await legadoRefreshAuthStatus();
     if (res?.count) {
       F(`已从内置浏览器同步 ${res.count} 条 Cookie（${res.names.slice(0, 5).join(', ')}）`);
     } else {
@@ -627,15 +766,24 @@ async function legadoSyncLoginCookiesForDebug() {
   }
 }
 
-async function legadoSaveManualCookieForDebug() {
-  const dm = legadoDebugModal.value;
+async function legadoSyncLoginCookiesForDebug() {
+  return legadoSyncLoginCookiesForModal(legadoDebugModal);
+}
+
+async function legadoSaveManualCookieForModal(modalRef) {
+  const dm = modalRef.value;
   if (!dm) return;
   try {
     await C('legado_set_source_cookie', { sourceUrl: dm.source.bookSourceUrl, cookieStr: dm.cookieText || '' });
+    await legadoRefreshAuthStatus();
     F(dm.cookieText?.trim() ? '已保存该书源 Cookie（下次请求自动携带）' : '已清除该书源 Cookie');
   } catch (err) {
     F('保存 Cookie 失败：' + (err?.message || err));
   }
+}
+
+async function legadoSaveManualCookieForDebug() {
+  return legadoSaveManualCookieForModal(legadoDebugModal);
 }
 
 async function legadoTestOneSource(src) {
@@ -1178,11 +1326,85 @@ async function legadoStartDownload(repair = false) {
   }
 }
 
+async function legadoStartComicDownload(formatOverride = null) {
+  const item = legadoDetailBook.value;
+  const detail = legadoDetailData.value;
+  if (!item || !detail?.chapters?.length || legadoDownloading.value) return;
+  const source = legadoSources.value.find(src => src.bookSourceUrl === item.sourceUrl);
+  if (!source) { F('找不到对应漫画图源'); return; }
+  if (!legadoSaveDir.value) {
+    await legadoPickSaveDir();
+    if (!legadoSaveDir.value) return;
+  }
+  const format = formatOverride || legadoComicFormat.value || 'cbz';
+  const total = detail.chapters.length;
+  const start = Math.max(1, Math.min(total, Number(legadoRangeStart.value) || 1));
+  const end = Math.max(start, Math.min(total, Number(legadoRangeEnd.value) || total));
+  const slice = detail.chapters.slice(start - 1, end);
+  if (!slice.length || legadoDownloading.value || item !== legadoDetailBook.value) return;
+  const request = legadoDetailRequest;
+  const group = legadoDetailGroup.value;
+  const title = detail.name || item.name;
+  const label = format === 'folder' ? '图片文件夹' : 'CBZ 漫画包';
+
+  legadoActiveDownload.value = { sourceUrl: item.sourceUrl, bookUrl: item.bookUrl, title };
+  legadoDownloading.value = true;
+  legadoLastSaved.value = null;
+  legadoDownloadProgress.value = { done: 0, total: slice.length, chapterTitle: `准备下载${label}…`, failed: 0 };
+  try {
+    const result = await C('legado_download_comic', {
+      source,
+      bookName: title,
+      chapters: slice,
+      saveDir: legadoSaveDir.value,
+      format
+    });
+    if (request === legadoDetailRequest && legadoDetailBook.value) {
+      legadoLastSaved.value = result;
+      legadoDownloadProgress.value = {
+        done: result.savedChapters + result.failedChapters,
+        total: slice.length,
+        failed: result.failedChapters,
+        chapterTitle: result.cancelled ? '已取消' : `已保存 ${result.savedImages} 张图片`
+      };
+    }
+    if (result?.filepath && format === 'cbz' && typeof shelfPatchBookMeta === 'function') {
+      try {
+        const bestCover = detail.coverUrl || item.coverUrl || group?.coverUrl || '';
+        let coverFile = null;
+        if (bestCover && typeof shelfFetchRemoteCover === 'function') {
+          const cov = await shelfFetchRemoteCover(bestCover, source.bookSourceUrl);
+          if (cov?.coverFile) {
+            coverFile = cov.coverFile;
+            shelfSetCoverUri(result.filepath, cov.dataUri);
+          }
+        }
+        await shelfPatchBookMeta(result.filepath, {
+          title,
+          author: detail.author || item.author || null,
+          intro: detail.intro || item.intro || group?.intro || null,
+          coverFile,
+          sourceName: source.bookSourceName
+        });
+      } catch (err) { console.warn('保存漫画书架信息失败', err); }
+    }
+    F(`${title} ${result.cancelled ? '已取消' : '漫画下载完成'}：${result.savedChapters} 话 / ${result.savedImages} 张图片（${label}）`);
+  } catch (err) {
+    F(`漫画下载失败：` + (err?.message || err));
+  } finally {
+    legadoDownloading.value = false;
+    legadoActiveDownload.value = null;
+  }
+}
+
 async function legadoCancelDownload() {
   try { await C('legado_cancel_download'); } catch {}
 }
 
 if (typeof un === 'function') {
+  un('legado-auth-updated', () => {
+    legadoRefreshAuthStatus();
+  }).catch(() => {});
   un('legado-download-progress', event => {
     const active = legadoActiveDownload.value;
     const item = legadoDetailBook.value;
@@ -1433,18 +1655,38 @@ function renderLegadoSearchWorkspace() {
             chapters.length ? (() => {
               const curSrc = legadoSources.value.find(src => src.bookSourceUrl === item.sourceUrl);
               const isComicSrc = legadoIsComicSource(curSrc) || item.bookSourceType === 2;
+              const lastIsCbz = legadoLastSaved.value?.format === 'cbz' || /\.cbz$/i.test(legadoLastSaved.value?.filepath || '');
+              const lastIsFolder = legadoLastSaved.value?.format === 'folder';
               return c('div', { class: 'legado-primary-ctas' }, [
                 c('button', { type: 'button', class: 'home-nav-btn primary', onClick: legadoLaunchOnlineReading },
                   isComicSrc ? '立即在线看漫（边看边下）' : '立即在线阅读（边看边下）'),
-                !isComicSrc && !legadoDownloading.value
-                  ? c('button', { type: 'button', class: 'home-nav-btn', onClick: () => legadoStartDownload() }, '按范围下载 TXT')
-                  : (!isComicSrc ? c('button', { type: 'button', class: 'home-nav-btn', onClick: legadoCancelDownload }, '取消下载 · ' + (legadoActiveDownload.value?.title || '当前任务')) : null),
-                legadoLastSaved.value?.filepath
+                isComicSrc && !legadoDownloading.value ? c('select', {
+                  class: 'legado-comic-fmt-select',
+                  'aria-label': '漫画下载格式',
+                  value: legadoComicFormat.value,
+                  onChange: e => {
+                    legadoComicFormat.value = e.target.value;
+                    localStorage.setItem('xiyue_comic_dl_format', e.target.value);
+                  }
+                }, [
+                  c('option', { value: 'cbz' }, '下载格式：CBZ 漫画包'),
+                  c('option', { value: 'folder' }, '下载格式：图片文件夹')
+                ]) : null,
+                !legadoDownloading.value
+                  ? c('button', {
+                      type: 'button',
+                      class: 'home-nav-btn',
+                      onClick: () => isComicSrc ? legadoStartComicDownload() : legadoStartDownload()
+                    }, isComicSrc
+                      ? (legadoComicFormat.value === 'folder' ? '按范围下载图片文件夹' : '按范围下载 CBZ')
+                      : '按范围下载 TXT')
+                  : c('button', { type: 'button', class: 'home-nav-btn', onClick: legadoCancelDownload }, '取消下载 · ' + (legadoActiveDownload.value?.title || '当前任务')),
+                legadoLastSaved.value?.filepath && !lastIsFolder
                   ? c('button', {
                       type: 'button',
                       class: 'home-nav-btn legado-open-saved',
-                      onClick: () => ot(legadoLastSaved.value.filepath, '打开已下载书籍')
-                    }, '打开本地 TXT ↗')
+                      onClick: () => ot(legadoLastSaved.value.filepath, lastIsCbz ? '打开已下载漫画' : '打开已下载书籍')
+                    }, lastIsCbz ? '打开本地 CBZ ↗' : '打开本地 TXT ↗')
                   : null
               ]);
             })() : null
@@ -1580,6 +1822,7 @@ function renderLegadoManagerWorkspace() {
   const favCount = all.filter(s => s.favorite).length;
   const nativeCount = all.filter(s => !s.usesJs && (s.bookSourceType === 0 || s.bookSourceType === 2)).length;
   const comicCount = all.filter(s => s.bookSourceType === 2).length;
+  const authCount = all.filter(s => legadoGetSourceAuthKeys(s).length > 0).length;
   const jsCount = all.filter(s => s.usesJs).length;
   const enabledCount = all.filter(s => s.enabled).length;
   const disabledCount = all.length - enabledCount;
@@ -1594,6 +1837,7 @@ function renderLegadoManagerWorkspace() {
     if (mode === 'favorite' && !src.favorite) return false;
     if (mode === 'native' && (src.usesJs || (src.bookSourceType !== 0 && src.bookSourceType !== 2))) return false;
     if (mode === 'comic' && src.bookSourceType !== 2) return false;
+    if (mode === 'authed' && !legadoGetSourceAuthKeys(src).length) return false;
     if (mode === 'js' && !src.usesJs) return false;
     if (mode === 'enabled' && !src.enabled) return false;
     if (mode === 'disabled' && src.enabled) return false;
@@ -1747,6 +1991,7 @@ function renderLegadoManagerWorkspace() {
       ['favorite', `★ 已收藏 (${favCount})`],
       ['native', `原生直连 (${nativeCount})`],
       ...(comicCount ? [['comic', `漫画源 (${comicCount})`]] : []),
+      ...(authCount ? [['authed', `🔑 已授权 (${authCount})`]] : []),
       ['enabled', `已启用 (${enabledCount})`],
       ['disabled', `已停用 (${disabledCount})`],
       ['js', `含 JS 规则 (${jsCount})`]
@@ -1803,7 +2048,14 @@ function renderLegadoManagerWorkspace() {
         ? c('button', { type: 'button', class: 'legado-link-btn', onClick: openOnlineCacheModal }, '缓存清理')
         : null,
       c('button', { type: 'button', class: 'legado-link-btn', disabled: !all.length, onClick: () => legadoSetAllSourcesEnabled(true) }, '全启用'),
-      c('button', { type: 'button', class: 'legado-link-btn danger', disabled: !all.length, onClick: legadoClearAllSources }, '清空')
+      c('button', {
+        type: 'button',
+        class: ue(['legado-protect-chip', { active: legadoProtectFavs.value }]),
+        title: legadoProtectFavs.value ? '已开启收藏源保护：清空与删除时自动保留 ★ 收藏书源' : '已关闭收藏源保护：清空与删除将包含 ★ 收藏书源',
+        'aria-pressed': String(legadoProtectFavs.value),
+        onClick: legadoToggleProtectFavs
+      }, legadoProtectFavs.value ? '🛡 保护收藏源：开' : '🛡 保护收藏源：关'),
+      c('button', { type: 'button', class: 'legado-link-btn danger', disabled: !all.length, onClick: legadoClearAllSources }, legadoProtectFavs.value && favCount ? '清空(保收藏)' : '清空')
     ]),
     legadoManageSelectMode.value ? c('div', { class: 'shelf-batch-bar' }, [
       c('span', { class: 'shelf-batch-count' }, `已选 ${legadoManageSelected.value.length} 源`),
@@ -1890,6 +2142,8 @@ function renderLegadoManagerWorkspace() {
         const test = legadoTestResults.value[src.bookSourceUrl];
         const isSel = legadoManageSelected.value.includes(src.bookSourceUrl);
         const srcGroups = legadoSplitGroups(src.bookSourceGroup);
+        const authKeys = legadoGetSourceAuthKeys(src);
+        const isComicRow = legadoIsComicSource(src);
         return c('li', { key: src.bookSourceUrl, class: ue(['legado-source-row', { disabled: !src.enabled, favorited: !!src.favorite, selected: isSel }]) }, [
           legadoManageSelectMode.value ? c('input', {
             type: 'checkbox',
@@ -1901,7 +2155,9 @@ function renderLegadoManagerWorkspace() {
           c('button', {
             type: 'button',
             class: ue(['legado-fav-btn', { active: !!src.favorite }]),
-            title: src.favorite ? '取消收藏（收藏书源默认最优先搜索）' : '收藏此书源（搜索时默认最优先）',
+            title: src.favorite
+              ? (legadoProtectFavs.value ? '已收藏且受保护（不会被清空，点击取消收藏）' : '取消收藏（收藏书源默认最优先搜索）')
+              : '收藏此书源（搜索最优先且默认防误清空保护）',
             'aria-pressed': String(!!src.favorite),
             onClick: () => legadoToggleFavorite(src.bookSourceUrl)
           }, src.favorite ? '★' : '☆'),
@@ -1913,7 +2169,11 @@ function renderLegadoManagerWorkspace() {
             }),
             c('span', { class: 'legado-source-name', title: src.bookSourceName }, src.bookSourceName)
           ]),
-          src.bookSourceType === 2 ? c('span', { class: 'legado-type-tag is-comic' }, '漫画') : null,
+          isComicRow ? c('span', { class: 'legado-type-tag is-comic' }, '漫画') : null,
+          authKeys.length ? c('span', {
+            class: 'legado-auth-tag',
+            title: `已保存 ${authKeys.length} 项授权 Cookie：${authKeys.slice(0, 6).join(', ')}`
+          }, `🔑 已授权 (${authKeys.length})`) : null,
           c('span', { class: ue(['legado-engine-tag', src.usesJs ? 'is-js' : 'is-native']) },
             src.usesJs ? 'JS 兼容' : '原生直连'),
           srcGroups.length ? c('span', { class: 'legado-source-groups-inline' }, srcGroups.slice(0, 3).map(g =>
@@ -1941,7 +2201,12 @@ function renderLegadoManagerWorkspace() {
               class: 'legado-row-btn',
               onClick: () => legadoOpenEditSource(src)
             }, '分组'),
-            c('button', {
+            isComicRow ? c('button', {
+              type: 'button',
+              class: 'legado-row-btn primary-tint',
+              title: '漫画图源全链路 4 步调试：搜索/发现 → 目录 → 图集提取 → 首图防盗链拉图实测',
+              onClick: () => legadoOpenComicDebug(src)
+            }, '图源调试') : c('button', {
               type: 'button',
               class: 'legado-row-btn primary-tint',
               title: '检查缺失规则和 JS 接口，测试实际搜索结果',
@@ -1950,9 +2215,15 @@ function renderLegadoManagerWorkspace() {
             c('button', {
               type: 'button',
               class: 'legado-row-btn',
-              title: '打开内置 WebView 登录/加载首页，关闭后自动同步 Cookie',
+              title: authKeys.length ? `已授权 (${authKeys.length} 项 Cookie)，点击重新打开登录窗口` : '打开内置 WebView 登录/加载首页，关闭后自动同步 Cookie',
               onClick: () => legadoOpenLoginForSource(src)
-            }, '登录'),
+            }, authKeys.length ? '重登' : '登录'),
+            authKeys.length ? c('button', {
+              type: 'button',
+              class: 'legado-row-btn',
+              title: '清除该书源已保存的 Cookie 授权状态',
+              onClick: () => legadoClearAuthForSource(src)
+            }, '退登') : null,
             c('button', {
               type: 'button',
               class: 'legado-row-btn',
@@ -2123,13 +2394,18 @@ function renderLegadoDebugModal() {
   const dm = legadoDebugModal.value;
   if (!dm) return null;
   const logs = dm.result?.logs || [];
+  const authKeys = legadoGetSourceAuthKeys(dm.source);
   return c('div', {
     class: 'legado-modal-mask',
     onClick: e => { if (e.target === e.currentTarget) legadoDebugModal.value = null; }
   }, [
     c('div', { class: 'legado-modal legado-debug-modal', role: 'dialog', 'aria-label': '书源调试与登录 Cookie' }, [
       c('header', { class: 'legado-modal-head' }, [
-        c('h3', null, `书源调试 · ${dm.source.bookSourceName}`),
+        c('div', { style: 'display:flex;align-items:center;gap:8px;min-width:0' }, [
+          c('h3', null, `书源调试 · ${dm.source.bookSourceName}`),
+          c('span', { class: ue(['legado-auth-tag', { 'is-guest': !authKeys.length }]) },
+            authKeys.length ? `🔑 已授权 (${authKeys.length} 项 Cookie)` : '未授权')
+        ]),
         c('button', { type: 'button', class: 'legado-modal-close', 'aria-label': '关闭', onClick: () => { legadoDebugModal.value = null; } }, '×')
       ]),
       c('div', { class: 'legado-modal-body legado-edit-source-body' }, [
@@ -2148,6 +2424,11 @@ function renderLegadoDebugModal() {
             disabled: dm.running,
             onClick: legadoRunDebug
           }, dm.running ? '调试中…' : '开始调试'),
+          legadoIsComicSource(dm.source) ? c('button', {
+            type: 'button',
+            class: 'legado-link-btn primary-tint',
+            onClick: () => { const s = dm.source; legadoDebugModal.value = null; legadoOpenComicDebug(s); }
+          }, '切到图源 4 步调试') : null,
           c('button', {
             type: 'button',
             class: 'legado-link-btn',
@@ -2158,7 +2439,12 @@ function renderLegadoDebugModal() {
             class: 'legado-link-btn primary-tint',
             disabled: dm.syncing,
             onClick: legadoSyncLoginCookiesForDebug
-          }, dm.syncing ? '同步中…' : '同步登录 Cookie')
+          }, dm.syncing ? '同步中…' : '同步登录 Cookie'),
+          authKeys.length ? c('button', {
+            type: 'button',
+            class: 'legado-link-btn danger',
+            onClick: () => legadoClearAuthForSource(dm.source)
+          }, '清除授权') : null
         ]),
         c('div', { class: 'legado-edit-field' }, [
           c('span', { class: 'legado-edit-label' }, '当前书源 Cookie（登录窗口关闭后自动同步，也可手动粘贴保存）'),
@@ -2190,6 +2476,120 @@ function renderLegadoDebugModal() {
         ]) : null,
         c('pre', { class: 'legado-rule-json legado-debug-log' },
           dm.running ? '正在发送请求并执行规则调试…' : (logs.length ? logs.join('\n') : '点击「开始调试」查看完整请求与规则解析日志。'))
+      ])
+    ])
+  ]);
+}
+
+function renderLegadoComicDebugModal() {
+  const cm = legadoComicDebugModal.value;
+  if (!cm) return null;
+  const res = cm.result;
+  const logs = res?.logs || [];
+  const authKeys = legadoGetSourceAuthKeys(cm.source);
+  const stages = res ? [
+    { label: '① 搜索 / 发现', data: res.stage1Search },
+    { label: '② 详情与目录', data: res.stage2Toc },
+    { label: '③ 章节图集提取', data: res.stage3Images },
+    { label: '④ 首图防盗链拉图实测', data: res.stage4Preview }
+  ] : [];
+
+  return c('div', {
+    class: 'legado-modal-mask',
+    onClick: e => { if (e.target === e.currentTarget) legadoComicDebugModal.value = null; }
+  }, [
+    c('div', { class: 'legado-modal legado-comic-debug-modal', role: 'dialog', 'aria-label': '漫画图源全链路独立调试台' }, [
+      c('header', { class: 'legado-modal-head' }, [
+        c('div', { style: 'display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap' }, [
+          c('h3', null, `漫画图源独立调试台 · ${cm.source.bookSourceName}`),
+          c('span', { class: 'legado-type-tag is-comic' }, '4 步全链路'),
+          c('span', { class: ue(['legado-auth-tag', { 'is-guest': !authKeys.length }]) },
+            authKeys.length ? `🔑 已授权 (${authKeys.length})` : '未授权')
+        ]),
+        c('button', { type: 'button', class: 'legado-modal-close', 'aria-label': '关闭', onClick: () => { legadoComicDebugModal.value = null; } }, '×')
+      ]),
+      c('div', { class: 'legado-modal-body legado-edit-source-body' }, [
+        c('div', { class: 'legado-search-row' }, [
+          c('input', {
+            type: 'text',
+            class: 'legado-search-input',
+            placeholder: '输入搜索关键词（留空则自动用发现列表测试）…',
+            value: cm.keyword,
+            onInput: e => { cm.keyword = e.target.value; },
+            onKeydown: e => { if (e.key === 'Enter') legadoRunComicDebug(); }
+          }),
+          c('button', {
+            type: 'button',
+            class: 'home-nav-btn primary',
+            disabled: cm.running,
+            onClick: legadoRunComicDebug
+          }, cm.running ? '全链路测试中…' : '开始 4 步实测'),
+          c('button', {
+            type: 'button',
+            class: 'legado-link-btn',
+            onClick: () => legadoOpenLoginForSource(cm.source)
+          }, '登录窗口'),
+          c('button', {
+            type: 'button',
+            class: 'legado-link-btn primary-tint',
+            disabled: cm.syncing,
+            onClick: () => legadoSyncLoginCookiesForModal(legadoComicDebugModal)
+          }, cm.syncing ? '同步中…' : '同步 Cookie'),
+          authKeys.length ? c('button', {
+            type: 'button',
+            class: 'legado-link-btn danger',
+            onClick: () => legadoClearAuthForSource(cm.source)
+          }, '清除授权') : null
+        ]),
+        c('div', { class: 'legado-edit-field' }, [
+          c('div', { class: 'legado-search-row' }, [
+            c('input', {
+              type: 'text',
+              class: 'legado-edit-text',
+              style: 'flex:1',
+              placeholder: '当前图源 Cookie（可选手动填写保存）',
+              value: cm.cookieText,
+              onInput: e => { cm.cookieText = e.target.value; }
+            }),
+            c('button', { type: 'button', class: 'legado-link-btn', onClick: () => legadoSaveManualCookieForModal(legadoComicDebugModal) }, '保存 Cookie')
+          ])
+        ]),
+        stages.length ? c('div', { class: 'legado-comic-stages' }, stages.map((st, idx) =>
+          c('div', { key: idx, class: ue(['legado-comic-stage-card', st.data?.ok ? 'is-ok' : 'is-fail']) }, [
+            c('div', { class: 'legado-comic-stage-head' }, [
+              c('strong', null, st.label),
+              c('span', { class: ue(['legado-test-tag', st.data?.ok ? 'is-ok' : 'is-fail']) },
+                (st.data?.ok ? '✓ 通过' : '✕ 失败') + (st.data?.elapsedMs ? ` · ${st.data.elapsedMs}ms` : ''))
+            ]),
+            c('div', null, st.data?.summary || ''),
+            st.data?.detail ? c('div', { class: 'legado-comic-stage-detail', title: st.data.detail }, st.data.detail) : null
+          ])
+        )) : null,
+        res?.previewUrl ? c('div', { class: 'legado-comic-preview-box' }, [
+          c('img', { class: 'legado-comic-preview-thumb', src: res.previewUrl, alt: '首图实测预览' }),
+          c('div', { class: 'legado-comic-preview-meta' }, [
+            c('strong', null, `✓ 首图防盗链拉图实测成功 · 《${res.sampleBookTitle || '示例漫画'}》`),
+            c('span', null, `测试章节：${res.sampleChapterTitle || '首话'} · 共提取 ${res.imageCount || 0} 张图片`),
+            res.headerDetected ? c('span', null, '✓ 检测到 @Header / headers 自定义防盗链请求头并已自动应用') : null,
+            c('span', null, `全链路总耗时：${res.elapsedMs}ms`)
+          ])
+        ]) : null,
+        res ? c('div', { class: 'legado-debug-status-row' }, [
+          c('span', { class: ue(['legado-test-tag', res.ok ? 'is-ok' : 'is-fail']) },
+            res.ok ? `全链路 4 步全部通过 · ${res.elapsedMs}ms` : `部分阶段未通过 · ${res.elapsedMs}ms`),
+          c('button', {
+            type: 'button',
+            class: 'legado-link-btn',
+            onClick: async () => {
+              try {
+                await navigator.clipboard.writeText(logs.join('\n'));
+                F('已复制完整图源调试日志');
+              } catch {}
+            }
+          }, '复制完整诊断日志')
+        ]) : null,
+        c('pre', { class: 'legado-rule-json legado-debug-log' },
+          cm.running ? '正在依次执行：① 搜索/发现 → ② 目录解析 → ③ 图集提取 → ④ 首图拉图实测…' : (logs.length ? logs.join('\n') : '点击「开始 4 步实测」验证漫画图源完整可用性。'))
       ])
     ])
   ]);

@@ -138,10 +138,35 @@ pub fn get_cookie_header(raw_url: &str) -> Option<String> {
 
 pub fn remove_cookie_for_url(raw_url: &str) {
     let host = host_key(raw_url);
+    if host.is_empty() {
+        return;
+    }
     if let Ok(mut jar) = cookie_jar().lock() {
-        jar.remove(&host);
+        jar.retain(|stored_host, _| {
+            let clean = stored_host.trim_start_matches('.');
+            !(clean == host
+                || host.ends_with(&format!(".{clean}"))
+                || clean.ends_with(&format!(".{host}")))
+        });
     }
     persist_cookie_jar();
+}
+
+pub fn list_cookie_domains() -> HashMap<String, Vec<String>> {
+    let mut out = HashMap::new();
+    if let Ok(jar) = cookie_jar().lock() {
+        for (host, pairs) in jar.iter() {
+            let names: Vec<String> = pairs
+                .iter()
+                .map(|(k, _)| k.clone())
+                .filter(|k| !k.is_empty())
+                .collect();
+            if !names.is_empty() {
+                out.insert(host.trim_start_matches('.').to_string(), names);
+            }
+        }
+    }
+    out
 }
 
 fn make_response_obj(ctx: &mut Context, body: String, final_url: String, meta: &ResponseMeta) -> JsObject {

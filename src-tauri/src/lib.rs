@@ -47,6 +47,47 @@ fn hide_to_tray(window: Window) -> bool {
 }
 
 #[tauri::command]
+fn get_window_logical_size(window: Window) -> Option<(f64, f64)> {
+    if window.is_maximized().unwrap_or(false)
+        || window.is_minimized().unwrap_or(false)
+        || window.is_fullscreen().unwrap_or(false)
+    {
+        return None;
+    }
+    let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+    let phys = window.inner_size().ok()?;
+    let w = phys.width as f64 / scale;
+    let h = phys.height as f64 / scale;
+    if w >= 300.0 && h >= 240.0 {
+        Some((w, h))
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
+fn set_window_logical_size(window: Window, width: f64, height: f64) -> bool {
+    if window.is_maximized().unwrap_or(false)
+        || window.is_minimized().unwrap_or(false)
+        || window.is_fullscreen().unwrap_or(false)
+    {
+        return false;
+    }
+    let mut max_w = 3840.0_f64;
+    let mut max_h = 2160.0_f64;
+    if let Ok(Some(mon)) = window.current_monitor() {
+        let scale = mon.scale_factor().max(0.5);
+        max_w = (mon.size().width as f64 / scale).max(600.0);
+        max_h = (mon.size().height as f64 / scale - 40.0).max(480.0);
+    }
+    let w = width.clamp(420.0, max_w);
+    let h = height.clamp(360.0, max_h);
+    window
+        .set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)))
+        .is_ok()
+}
+
+#[tauri::command]
 fn take_pending_open_file(state: State<'_, PendingOpenFile>) -> Option<String> {
     state.0.lock().ok().and_then(|mut guard| guard.take())
 }
@@ -113,6 +154,20 @@ pub fn run() {
         .register_uri_scheme_protocol("bmedia", media::handle_bmedia_protocol)
         .setup(|app| {
             let _ = render::APP.set(app.handle().clone());
+            if let Ok(dir) = app.path().app_data_dir() {
+                let _ = std::fs::create_dir_all(&dir);
+                legado_js::init_cookie_store_path(dir.join("legado_cookies.json"));
+            }
+            // Clean up any leftover un-shelved remote covers from previous session
+            let _ = bookshelf::cleanup_orphan_remote_covers(app.handle(), None);
+            if let Some(main_win) = app.get_webview_window("main") {
+                let app_for_close = app.handle().clone();
+                main_win.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                        let _ = bookshelf::cleanup_orphan_remote_covers(&app_for_close, None);
+                    }
+                });
+            }
             let show_item = MenuItem::with_id(app, "tray-show", "显示主窗口", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "tray-quit", "退出不准时阅读", true, None::<&str>)?;
@@ -124,7 +179,10 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "tray-show" => restore_main_window(app),
-                    "tray-quit" => app.exit(0),
+                    "tray-quit" => {
+                        let _ = bookshelf::cleanup_orphan_remote_covers(app, None);
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -147,6 +205,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             reveal_main_window,
             hide_to_tray,
+            get_window_logical_size,
+            set_window_logical_size,
             set_boss_key,
             take_pending_open_file,
             book_io::stat_file,
@@ -169,10 +229,13 @@ pub fn run() {
             legado::legado_export_sources,
             legado::legado_test_source,
             legado::legado_debug_source,
+            legado::legado_debug_comic_source,
             legado::legado_open_login_window,
             legado::legado_sync_login_cookies,
             legado::legado_set_source_cookie,
             legado::legado_get_source_cookie,
+            legado::legado_list_auth_status,
+            legado::legado_clear_source_cookie,
             legado::legado_pick_source_file,
             legado::legado_fetch_url_text,
             legado::legado_pick_save_dir,
@@ -186,6 +249,7 @@ pub fn run() {
             legado::legado_cancel_download,
             bookshelf::bookshelf_load_meta,
             bookshelf::bookshelf_save_meta,
+            bookshelf::bookshelf_cleanup_unused_covers,
             bookshelf::book_read_cover,
             bookshelf::book_fetch_remote_cover,
             bookshelf::book_pick_cover,
@@ -202,6 +266,7 @@ pub fn run() {
             media::media_open_pdf,
             media::media_open_comic_archive,
             media::comic_fetch_remote_image,
+            media::legado_download_comic,
             updater::updater_get_version,
             updater::updater_check,
             updater::updater_download_and_apply,

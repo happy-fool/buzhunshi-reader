@@ -110,6 +110,57 @@ function advRefreshOnlineChaptersLive(filepath,bookName){
   return updated;
 }
 
+function advCanQuickClean(book){
+  if(!book||!book.filepath)return false;
+  if(advIsOnlineBook(book))return true;
+  if(typeof isMediaReaderBook==='function'&&isMediaReaderBook(book))return false;
+  if(typeof ebookFormat==='function'&&ebookFormat(book.filename))return false;
+  return Boolean(Vt(book.format)&&(book.__advRaw||!Array.isArray(book.chapters)||typeof book.content==='string'));
+}
+
+async function advQuickAddCleanRule({pattern,replacement='',scope='book',isRegex=false}={}){
+  const book=s.value;
+  const pat=String(pattern||'');
+  if(!book||!book.filepath)throw Error('当前未打开可清洗的书籍');
+  if(!pat.trim())throw Error('待清洗内容不能为空');
+  if(isRegex)new RegExp(pat,'gm');
+  const isOnline=advIsOnlineBook(book);
+  if(!isOnline&&!advCanQuickClean(book))throw Error('当前书籍格式暂不支持文本清洗（支持 TXT 与在线小说）');
+  const storeKey=isOnline&&scope==='global'?advGlobalOnlineKey:book.filepath;
+  const cfg=JSON.parse(JSON.stringify(advConfig(storeKey)));
+  cfg.clean=true;
+  if(!Array.isArray(cfg.replaces))cfg.replaces=[];
+  const label='选文清洗：'+pat.trim().replace(/\s+/g,' ').slice(0,16);
+  const existing=cfg.replaces.find(r=>r&&!r.isRegex===!isRegex&&r.pattern===pat&&r.scopeContent!==false);
+  if(existing){
+    existing.replacement=String(replacement??'');
+    existing.isEnabled=true;
+    existing.scopeContent=true;
+  }else{
+    cfg.replaces.push({
+      name:label,
+      pattern:pat,
+      replacement:String(replacement??''),
+      isRegex:!!isRegex,
+      isEnabled:true,
+      scopeTitle:false,
+      scopeContent:true,
+      scope:''
+    });
+  }
+  advStore[storeKey]=cfg;
+  localStorage.setItem(advKey,JSON.stringify(advStore));
+  if(isOnline){
+    const count=advRefreshOnlineChaptersLive(book.filepath,book.filename||'')||0;
+    return{mode:scope==='global'?'global':'book',updatedChapters:count,isOnline:true};
+  }
+  const raw=advOriginal(book);
+  const result=await advBuild(raw,cfg);
+  Ge();
+  advBaseZn({...raw,__advRaw:result.raw,chapters:result.chapters});
+  return{mode:'book',hits:result.hits,isOnline:false};
+}
+
 async function advBuild(book,cfg,signal={cancelled:false}){
   advValidate(cfg,false);
   let raw=(book.__advRaw??book.content??'').replace(/\r\n?/g,'\n');

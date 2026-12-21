@@ -68,7 +68,15 @@ async function shelfInitMeta() {
   } finally {
     shelfMetaLoaded.value = true;
     shelfHydrateAllCovers();
+    shelfCleanupUnusedCovers();
   }
+}
+
+async function shelfCleanupUnusedCovers() {
+  try {
+    const activePaths = (A.value || []).map(b => b.filepath).filter(Boolean);
+    await C('bookshelf_cleanup_unused_covers', { activePaths });
+  } catch {}
 }
 
 async function shelfSaveMeta(nextMeta) {
@@ -160,7 +168,7 @@ function shelfHydrateAllCovers() {
 async function shelfAddGroup() {
   const name = shelfNewGroupName.value.trim();
   if (!name) return;
-  if (['全部', '在读', '已读完', '未归类'].includes(name) || shelfMeta.value.groups.includes(name)) {
+  if (['全部', '在读', '已读完', '本地', '在线', '小说', '漫画', '未归类'].includes(name) || shelfMeta.value.groups.includes(name)) {
     F('分组名已存在');
     return;
   }
@@ -205,6 +213,7 @@ function shelfBatchRemove() {
   for (const fp of targets) Ls(fp);
   shelfSelected.value = [];
   shelfManageMode.value = false;
+  shelfCleanupUnusedCovers();
   F(`已从书架移除 ${targets.length} 本书`);
 }
 
@@ -772,6 +781,40 @@ async function onlineExportToLocalTxt() {
   }
 }
 
+async function onlineExportComicLocal(format = 'cbz') {
+  const sess = onlineSession.value;
+  if (!sess) return;
+  if (!legadoSaveDir.value) {
+    await legadoPickSaveDir();
+    if (!legadoSaveDir.value) return;
+  }
+  const label = format === 'folder' ? '图片文件夹' : 'CBZ 漫画包';
+  F(`正在下载《${sess.name}》为${label}到 ${legadoSaveDir.value}…`);
+  try {
+    const res = await C('legado_download_comic', {
+      source: sess.activeSource,
+      bookName: sess.name,
+      chapters: sess.chapters,
+      saveDir: legadoSaveDir.value,
+      format
+    });
+    if (res?.filepath) {
+      if (format === 'cbz') {
+        await shelfPatchBookMeta(res.filepath, {
+          title: sess.name,
+          author: sess.author || null,
+          intro: sess.intro || null,
+          coverFile: sess.coverFile || null,
+          sourceName: sess.activeSource?.bookSourceName || null
+        });
+      }
+      F(`已导出${label}（${res.savedChapters} 话 / ${res.savedImages} 图）：${res.filepath}`);
+    }
+  } catch (err) {
+    F(`导出漫画${label}失败：` + (err?.message || err));
+  }
+}
+
 function renderOnlineReaderControls() {
   const sess = onlineSession.value;
   if (!s.value || !sess || s.value.filepath !== sess.filepath) return ce('', true);
@@ -808,7 +851,12 @@ function renderOnlineSwitchModal() {
             c('button', { type: 'button', class: 'legado-link-btn danger', disabled: onlineCacheBusy.value, onClick: onlineClearCurrentBookCache },
               onlineCacheBusy.value ? '清理中…' : '清空本书缓存'),
             c('button', { type: 'button', class: 'legado-link-btn', onClick: openOnlineCacheModal }, '存储管理…'),
-            c('button', { type: 'button', class: 'legado-link-btn', onClick: onlineExportToLocalTxt }, '存为本地 TXT')
+            s.value?.mediaType === 'online-comic'
+              ? c('button', { type: 'button', class: 'legado-link-btn primary-tint', onClick: () => onlineExportComicLocal('cbz') }, '下载为 CBZ')
+              : c('button', { type: 'button', class: 'legado-link-btn', onClick: onlineExportToLocalTxt }, '存为本地 TXT'),
+            s.value?.mediaType === 'online-comic'
+              ? c('button', { type: 'button', class: 'legado-link-btn', onClick: () => onlineExportComicLocal('folder') }, '下载图片文件夹')
+              : null
           ])
         ]),
         c('div', { class: 'online-alt-head' }, [

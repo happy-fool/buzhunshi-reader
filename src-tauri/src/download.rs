@@ -23,6 +23,14 @@ impl DownloadState {
     pub(super) fn stop(&self) {
         self.stop.send_replace(true);
     }
+
+    pub(crate) fn reset(&self) {
+        self.stop.send_replace(false);
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        *self.stop.borrow()
+    }
 }
 
 // Open on first success so a cancelled/failed run never creates an empty book.

@@ -24,7 +24,10 @@ function mediaGetSavedComicPrefs() {
   return {
     mode: localStorage.getItem('xiyue_comic_mode') || 'strip', // 'strip' | 'single' | 'double'
     zoom: Math.max(40, Math.min(180, Number(localStorage.getItem('xiyue_comic_zoom')) || 92)),
-    rtl: localStorage.getItem('xiyue_comic_rtl') === 'true'
+    rtl: localStorage.getItem('xiyue_comic_rtl') === 'true',
+    invert: localStorage.getItem('xiyue_comic_invert') === 'true',
+    brightness: Math.max(50, Math.min(140, Number(localStorage.getItem('xiyue_comic_brightness')) || 100)),
+    rotate: 0
   };
 }
 
@@ -34,9 +37,117 @@ function mediaSetComicPref(patch) {
   if (patch.mode) localStorage.setItem('xiyue_comic_mode', patch.mode);
   if (typeof patch.zoom === 'number') localStorage.setItem('xiyue_comic_zoom', String(patch.zoom));
   if (typeof patch.rtl === 'boolean') localStorage.setItem('xiyue_comic_rtl', String(patch.rtl));
+  if (typeof patch.invert === 'boolean') localStorage.setItem('xiyue_comic_invert', String(patch.invert));
+  if (typeof patch.brightness === 'number') localStorage.setItem('xiyue_comic_brightness', String(patch.brightness));
   mediaState.value = { ...st, ...patch };
   if (patch.mode && patch.mode === 'strip') {
     Pt(() => mediaScrollToStripPage(mediaState.value?.currentPage || 0));
+  }
+}
+
+/* Generic Comic Image Processor (supports #slices=N, #reverse_slices=N, #h_slices=N, #rotate=90, plus extensible window.buzhunshiImageProcessor) */
+const mediaProcessedBlobCache = new Map();
+
+function mediaParseImageDirectives(url) {
+  const str = String(url || '');
+  const hashIdx = str.indexOf('#');
+  if (hashIdx < 0) return null;
+  const frag = str.slice(hashIdx + 1);
+  if (!frag) return null;
+  const opts = {};
+  for (const part of frag.split('&')) {
+    const [k, v] = part.split('=');
+    if (!k) continue;
+    if (k === 'slices' || k === 'reverse_slices' || k === 'h_slices' || k === 'rotate') {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) opts[k] = n;
+    } else if (k === 'invert') {
+      opts.invert = v !== '0' && v !== 'false';
+    }
+  }
+  return Object.keys(opts).length ? opts : null;
+}
+
+async function mediaProcessComicImageUrl(localUrl, meta = {}) {
+  const customHook = typeof window !== 'undefined' && typeof window.buzhunshiImageProcessor === 'function'
+    ? window.buzhunshiImageProcessor
+    : null;
+  const dirs = mediaParseImageDirectives(localUrl);
+  if (!dirs && !customHook) return localUrl;
+  const cacheKey = localUrl;
+  if (mediaProcessedBlobCache.has(cacheKey)) return mediaProcessedBlobCache.get(cacheKey);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.crossOrigin = 'anonymous';
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('图片解码失败'));
+      el.src = localUrl;
+    });
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) return localUrl;
+
+    const canvas = document.createElement('canvas');
+    const rot = ((dirs?.rotate || 0) % 360 + 360) % 360;
+    const swap = rot === 90 || rot === 270;
+    canvas.width = swap ? h : w;
+    canvas.height = swap ? w : h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return localUrl;
+
+    if (dirs?.slices || dirs?.reverse_slices) {
+      const n = Math.min(64, Math.max(2, dirs.reverse_slices || dirs.slices));
+      const baseH = Math.floor(h / n);
+      const rem = h - baseH * n;
+      let dstY = 0;
+      for (let idx = 0; idx < n; idx++) {
+        const srcIdx = n - 1 - idx;
+        const sliceH = baseH + (srcIdx === n - 1 ? rem : 0);
+        const srcY = srcIdx * baseH;
+        ctx.drawImage(img, 0, srcY, w, sliceH, 0, dstY, w, sliceH);
+        dstY += sliceH;
+      }
+    } else if (dirs?.h_slices) {
+      const n = Math.min(64, Math.max(2, dirs.h_slices));
+      const baseW = Math.floor(w / n);
+      const rem = w - baseW * n;
+      let dstX = 0;
+      for (let idx = 0; idx < n; idx++) {
+        const srcIdx = n - 1 - idx;
+        const sliceW = baseW + (srcIdx === n - 1 ? rem : 0);
+        const srcX = srcIdx * baseW;
+        ctx.drawImage(img, srcX, 0, sliceW, h, dstX, 0, sliceW, h);
+        dstX += sliceW;
+      }
+    } else {
+      ctx.save();
+      if (rot) {
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate((rot * Math.PI) / 180);
+        ctx.drawImage(img, -w / 2, -h / 2);
+      } else {
+        ctx.drawImage(img, 0, 0);
+      }
+      ctx.restore();
+    }
+
+    if (customHook) {
+      await customHook(canvas, ctx, img, { ...meta, directives: dirs || {} });
+    }
+    const blob = await new Promise(res => canvas.toBlob(res, 'image/webp', 0.92));
+    if (!blob) return localUrl;
+    const objUrl = URL.createObjectURL(blob);
+    mediaProcessedBlobCache.set(cacheKey, objUrl);
+    if (mediaProcessedBlobCache.size > 160) {
+      const firstKey = mediaProcessedBlobCache.keys().next().value;
+      const oldUrl = mediaProcessedBlobCache.get(firstKey);
+      mediaProcessedBlobCache.delete(firstKey);
+      try { URL.revokeObjectURL(oldUrl); } catch {}
+    }
+    return objUrl;
+  } catch {
+    return localUrl;
   }
 }
 
@@ -192,7 +303,10 @@ async function openLocalComicBook(path, opening = null) {
     currentPage: initPage,
     mode: prefs.mode,
     zoom: prefs.zoom,
-    rtl: prefs.rtl
+    rtl: prefs.rtl,
+    invert: prefs.invert,
+    brightness: prefs.brightness,
+    rotate: 0
   };
 
   const tocChapters = (info.chapters || []).map(ch => ({
@@ -250,7 +364,11 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
     currentPage: 0,
     mode: prev?.mode || prefs.mode,
     zoom: prev?.zoom || prefs.zoom,
-    rtl: prev?.rtl ?? prefs.rtl
+    rtl: prev?.rtl ?? prefs.rtl,
+    invert: prev?.invert ?? prefs.invert,
+    brightness: prev?.brightness ?? prefs.brightness,
+    rotate: prev?.rotate ?? 0,
+    retryingMap: {}
   };
   l.value = chapterIdx;
   if (b.value) b.value.scrollTop = 0;
@@ -296,7 +414,7 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
     };
     mediaSaveProgress();
 
-    // Progressive 6-worker concurrent proxy fetch & local disk cache
+    // Progressive 6-worker concurrent proxy fetch with automatic backoff retry (up to 2 retries)
     let cursor = 0;
     const workerCount = Math.min(6, urls.length);
     const runWorker = async () => {
@@ -304,25 +422,7 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
         if (ticket !== mediaOnlineLoadTicket) return;
         const idx = cursor++;
         const imgUrl = urls[idx];
-        try {
-          const localUrl = await C('comic_fetch_remote_image', {
-            bookId: sess.bookId,
-            url: imgUrl,
-            referer: chMeta.url || sess.activeSource?.bookSourceUrl || null,
-            source: sess.activeSource
-          });
-          if (ticket !== mediaOnlineLoadTicket || !mediaState.value) return;
-          mediaState.value = {
-            ...mediaState.value,
-            resolvedUrls: { ...mediaState.value.resolvedUrls, [idx]: localUrl }
-          };
-        } catch (err) {
-          if (ticket !== mediaOnlineLoadTicket || !mediaState.value) return;
-          mediaState.value = {
-            ...mediaState.value,
-            failedUrls: { ...mediaState.value.failedUrls, [idx]: String(err?.message || err || '加载失败') }
-          };
-        }
+        await mediaFetchSingleOnlineComicImage(sess, chMeta, idx, imgUrl, ticket, forceRefresh, 2);
       }
     };
     await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
@@ -342,37 +442,98 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
   }
 }
 
+async function mediaFetchSingleOnlineComicImage(sess, chMeta, idx, imgUrl, ticket, forceRefresh = false, maxAutoRetries = 2) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= maxAutoRetries; attempt++) {
+    if (ticket !== mediaOnlineLoadTicket || !mediaState.value) return false;
+    try {
+      const localUrl = await C('comic_fetch_remote_image', {
+        bookId: sess.bookId,
+        url: imgUrl,
+        referer: chMeta?.url || sess.activeSource?.bookSourceUrl || null,
+        source: sess.activeSource,
+        forceRefresh: forceRefresh || attempt > 0
+      });
+      if (ticket !== mediaOnlineLoadTicket || !mediaState.value) return false;
+      const finalUrl = await mediaProcessComicImageUrl(localUrl, { bookId: sess.bookId, pageIndex: idx, rawUrl: imgUrl });
+      if (ticket !== mediaOnlineLoadTicket || !mediaState.value) return false;
+      const nextFail = { ...(mediaState.value.failedUrls || {}) };
+      delete nextFail[idx];
+      const nextRetry = { ...(mediaState.value.retryingMap || {}) };
+      delete nextRetry[idx];
+      mediaState.value = {
+        ...mediaState.value,
+        resolvedUrls: { ...(mediaState.value.resolvedUrls || {}), [idx]: finalUrl },
+        failedUrls: nextFail,
+        retryingMap: nextRetry
+      };
+      return true;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAutoRetries) {
+        const delayMs = attempt === 0 ? 550 : 1300;
+        await new Promise(r => setTimeout(r, delayMs));
+      }
+    }
+  }
+  if (ticket !== mediaOnlineLoadTicket || !mediaState.value) return false;
+  const nextRetry = { ...(mediaState.value.retryingMap || {}) };
+  delete nextRetry[idx];
+  mediaState.value = {
+    ...mediaState.value,
+    failedUrls: { ...(mediaState.value.failedUrls || {}), [idx]: String(lastErr?.message || lastErr || '加载失败') },
+    retryingMap: nextRetry
+  };
+  return false;
+}
+
 async function mediaRetryOnlineComicImage(idx) {
   const st = mediaState.value;
   const sess = onlineSession.value;
   if (!st || st.type !== 'online-comic' || !sess) return;
   const imgUrl = st.rawUrls?.[idx];
   if (!imgUrl) return;
-  const nextFail = { ...st.failedUrls };
+  const ticket = mediaOnlineLoadTicket;
+  const nextFail = { ...(st.failedUrls || {}) };
   delete nextFail[idx];
-  mediaState.value = { ...st, failedUrls: nextFail };
-  try {
-    const chMeta = sess.chapters[st.chapterIndex];
-    const localUrl = await C('comic_fetch_remote_image', {
-      bookId: sess.bookId,
-      url: imgUrl,
-      referer: chMeta?.url || sess.activeSource?.bookSourceUrl || null,
-      source: sess.activeSource
-    });
-    if (mediaState.value?.bookId === sess.bookId && mediaState.value.chapterIndex === st.chapterIndex) {
-      mediaState.value = {
-        ...mediaState.value,
-        resolvedUrls: { ...mediaState.value.resolvedUrls, [idx]: localUrl }
-      };
+  const nextResolved = { ...(st.resolvedUrls || {}) };
+  delete nextResolved[idx];
+  mediaState.value = {
+    ...st,
+    resolvedUrls: nextResolved,
+    failedUrls: nextFail,
+    retryingMap: { ...(st.retryingMap || {}), [idx]: true }
+  };
+  const chMeta = sess.chapters[st.chapterIndex];
+  await mediaFetchSingleOnlineComicImage(sess, chMeta, idx, imgUrl, ticket, true, 1);
+}
+
+async function mediaRetryAllFailedComicImages() {
+  const st = mediaState.value;
+  if (!st || st.type !== 'online-comic') return;
+  const failedIndices = Object.keys(st.failedUrls || {}).map(Number).filter(n => Number.isFinite(n));
+  if (!failedIndices.length) return;
+  F(`正在重试 ${failedIndices.length} 张加载失败的漫画图片…`);
+  let cursor = 0;
+  const workers = Math.min(4, failedIndices.length);
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (cursor < failedIndices.length) {
+      const idx = failedIndices[cursor++];
+      await mediaRetryOnlineComicImage(idx);
     }
-  } catch (err) {
-    if (mediaState.value?.bookId === sess.bookId && mediaState.value.chapterIndex === st.chapterIndex) {
-      mediaState.value = {
-        ...mediaState.value,
-        failedUrls: { ...mediaState.value.failedUrls, [idx]: String(err?.message || err) }
-      };
-    }
-  }
+  }));
+}
+
+function mediaMarkComicImageDecodeError(idx) {
+  const st = mediaState.value;
+  if (!st || st.type !== 'online-comic') return;
+  const nextResolved = { ...(st.resolvedUrls || {}) };
+  delete nextResolved[idx];
+  mediaState.value = {
+    ...st,
+    resolvedUrls: nextResolved,
+    failedUrls: { ...(st.failedUrls || {}), [idx]: '图片解码失败（文件可能不完整，点击重试）' }
+  };
 }
 
 /* ==========================================================================
@@ -628,6 +789,22 @@ function renderMediaReaderView() {
   const isOnline = st.type === 'online-comic';
   const total = mediaComicTotalPages(st);
   const cur = Math.max(0, Math.min(Math.max(0, total - 1), st.currentPage || 0));
+  const failedCount = isOnline ? Object.keys(st.failedUrls || {}).length : 0;
+  const brightness = st.brightness || 100;
+  const rotate = st.rotate || 0;
+  const imgFilter = [
+    st.invert ? 'invert(0.9) hue-rotate(180deg)' : '',
+    brightness !== 100 ? `brightness(${brightness}%)` : ''
+  ].filter(Boolean).join(' ') || 'none';
+  const imgStyle = {
+    filter: imgFilter,
+    transform: rotate ? `rotate(${rotate}deg)` : ''
+  };
+  const cycleBrightness = () => {
+    const steps = [100, 85, 70, 115];
+    const idx = steps.indexOf(brightness);
+    mediaSetComicPref({ brightness: steps[(idx + 1) % steps.length] });
+  };
 
   const controlBar = c('div', { class: 'media-control-bar' }, [
     c('span', { class: 'media-badge is-comic' }, isOnline ? '在线漫画' : '本地漫画'),
@@ -654,8 +831,34 @@ function renderMediaReaderView() {
       c('span', { class: 'media-zoom-label' }, `${st.zoom}%`),
       c('button', { type: 'button', class: 'media-btn', onClick: () => mediaSetComicPref({ zoom: Math.min(180, st.zoom + 10) }) }, '+')
     ]),
+    c('div', { class: 'media-ctrl-group' }, [
+      c('button', {
+        type: 'button',
+        class: ue(['media-btn', { active: !!st.invert }]),
+        title: '通用图像处理：漫画夜间反色',
+        onClick: () => mediaSetComicPref({ invert: !st.invert })
+      }, st.invert ? '反色：开' : '反色'),
+      c('button', {
+        type: 'button',
+        class: ue(['media-btn', { active: brightness !== 100 }]),
+        title: '通用图像处理：循环切换图片亮度（100% / 85% / 70% / 115%）',
+        onClick: cycleBrightness
+      }, `亮度 ${brightness}%`),
+      c('button', {
+        type: 'button',
+        class: ue(['media-btn', { active: rotate !== 0 }]),
+        title: '通用图像处理：顺时针旋转 90°',
+        onClick: () => mediaSetComicPref({ rotate: (rotate + 90) % 360 })
+      }, rotate ? `旋转 ${rotate}°` : '旋转')
+    ]),
     c('div', { class: 'media-ctrl-group media-ctrl-right' }, [
       c('span', { class: 'media-page-stat' }, total ? `第 ${cur + 1} / ${total} 页` : '加载中…'),
+      failedCount > 0 ? c('button', {
+        type: 'button',
+        class: 'media-btn is-retry-warn',
+        title: '批量重新拉取当前章节所有加载失败的漫画图片',
+        onClick: mediaRetryAllFailedComicImages
+      }, `重试失败页 (${failedCount})`) : null,
       isOnline ? c('button', {
         type: 'button', class: 'media-btn', disabled: st.chapterIndex <= 0,
         onClick: () => mediaLoadOnlineComicChapter(st.chapterIndex - 1)
@@ -690,15 +893,24 @@ function renderMediaReaderView() {
       ...indices.map(idx => {
         const src = mediaPageSrc(st, idx);
         const err = isOnline ? st.failedUrls?.[idx] : '';
+        const retrying = isOnline && !!st.retryingMap?.[idx];
         return c('figure', { key: idx, class: 'media-comic-figure', 'data-comic-page': idx }, [
           src
-            ? c('img', { class: 'media-comic-img', src, alt: `第 ${idx + 1} 页`, loading: idx < 4 ? 'eager' : 'lazy' })
+            ? c('img', {
+                class: 'media-comic-img',
+                src,
+                style: imgStyle,
+                alt: `第 ${idx + 1} 页`,
+                loading: idx < 4 ? 'eager' : 'lazy',
+                onError: isOnline ? () => mediaMarkComicImageDecodeError(idx) : undefined
+              })
             : err
               ? c('div', { class: 'media-comic-placeholder is-fail' }, [
-                  c('span', null, `第 ${idx + 1} 页加载失败：${err}`),
-                  c('button', { type: 'button', class: 'media-btn', onClick: () => mediaRetryOnlineComicImage(idx) }, '重试')
+                  c('strong', null, `第 ${idx + 1} 页加载失败`),
+                  c('span', { class: 'media-comic-err-msg' }, err),
+                  c('button', { type: 'button', class: 'media-btn active', onClick: () => mediaRetryOnlineComicImage(idx) }, `重试第 ${idx + 1} 页`)
                 ])
-              : c('div', { class: 'media-comic-placeholder' }, `正在加载第 ${idx + 1} / ${total} 页…`)
+              : c('div', { class: 'media-comic-placeholder' }, retrying ? `正在重新拉取第 ${idx + 1} / ${total} 页…` : `正在加载第 ${idx + 1} / ${total} 页…`)
         ]);
       }),
       isOnline ? c('div', { class: 'media-comic-chapter-foot' }, [
@@ -729,15 +941,23 @@ function renderMediaReaderView() {
       c('div', { class: 'media-comic-spread' }, pair.map(idx => {
         const src = mediaPageSrc(st, idx);
         const err = isOnline ? st.failedUrls?.[idx] : '';
+        const retrying = isOnline && !!st.retryingMap?.[idx];
         return c('div', { key: idx, class: 'media-comic-slot' }, [
           src
-            ? c('img', { class: 'media-comic-img-fit', src, alt: `第 ${idx + 1} 页` })
+            ? c('img', {
+                class: 'media-comic-img-fit',
+                src,
+                style: imgStyle,
+                alt: `第 ${idx + 1} 页`,
+                onError: isOnline ? () => mediaMarkComicImageDecodeError(idx) : undefined
+              })
             : err
               ? c('div', { class: 'media-comic-placeholder is-fail' }, [
-                  c('span', null, `第 ${idx + 1} 页加载失败`),
-                  c('button', { type: 'button', class: 'media-btn', onClick: () => mediaRetryOnlineComicImage(idx) }, '重试')
+                  c('strong', null, `第 ${idx + 1} 页加载失败`),
+                  c('span', { class: 'media-comic-err-msg' }, err),
+                  c('button', { type: 'button', class: 'media-btn active', onClick: () => mediaRetryOnlineComicImage(idx) }, `重试第 ${idx + 1} 页`)
                 ])
-              : c('div', { class: 'media-comic-placeholder' }, `加载第 ${idx + 1} 页…`)
+              : c('div', { class: 'media-comic-placeholder' }, retrying ? `正在重新拉取第 ${idx + 1} 页…` : `加载第 ${idx + 1} 页…`)
         ]);
       })),
       c('div', { class: 'media-comic-paged-nav' }, [

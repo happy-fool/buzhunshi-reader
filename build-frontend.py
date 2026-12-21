@@ -9,7 +9,7 @@ assets = dist / 'assets'
 assets.mkdir(parents=True, exist_ok=True)
 
 reader_name = '不准时阅读'
-reader_version = 'v3.13.3 图源与漫画体验优化版'
+reader_version = 'v3.14.0 漫画引擎与首页体验升级版'
 
 s = (root / 'index.js').read_text('utf8')
 
@@ -135,7 +135,7 @@ for extension in (
     'theme-library.js', 'toolbar-settings.js', 'reader-sidebar.js', 'reader-home.js', 'reader-information.js', 'bookmark-menu.js',
     'ebook-structure.js', 'ebook-reader.js', 'ebook-storage.js', 'ebook-repair.js', 'ebook-views.js', 'ebook-assets.js',
     'section-cache.js', 'epub-sections.js', 'kindle-sections.js', 'section-reader-session.js', 'txt-reader.js',
-    'opening-progress.js', 'cache-policy.js', 'cache-manager.js', 'bookshelf-manager.js', 'legado-sources.js', 'legado-explore.js', 'media-reader.js', 'home-annotations.js', 'zh-convert.js', 'updater-ui.js', 'ui-motion.js', 'native-disk-ebook.js'
+    'opening-progress.js', 'cache-policy.js', 'cache-manager.js', 'bookshelf-manager.js', 'legado-sources.js', 'legado-explore.js', 'media-reader.js', 'window-size-memory.js', 'home-annotations.js', 'zh-convert.js', 'updater-ui.js', 'ui-motion.js', 'native-disk-ebook.js'
 ):
     replace('function N(d){', (root / extension).read_text('utf8') + '\nfunction N(d){')
 
@@ -154,7 +154,7 @@ replace('c("input",{type:"range",class:"progress-slider"',
 replace('c("svg",{width:"14",height:"14",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"2"},[c("polyline",{points:"9 18 15 12 9 6"})],-1)])])])):ce("",!0)',
         'c("svg",{width:"14",height:"14",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"2"},[c("polyline",{points:"9 18 15 12 9 6"})],-1)])]),renderDocumentZoomStatus()])):ce("",!0)')
 replace('async function Se(){try{await jt().close()}catch(d){console.error("close failed",d)}}',
-        'async function Se(){Ge();tt();if(t.value.closeToTray===true){try{if(await C("hide_to_tray"))return}catch(d){console.error("hide_to_tray failed",d)}try{await jt().minimize();return}catch{}}try{await jt().close()}catch(d){console.error("close failed",d)}}')
+        'async function Se(){Ge();tt();if(typeof shelfCleanupUnusedCovers==="function"){try{await shelfCleanupUnusedCovers()}catch{}}if(t.value.closeToTray===true){try{if(await C("hide_to_tray"))return}catch(d){console.error("hide_to_tray failed",d)}try{await jt().minimize();return}catch{}}try{await jt().close()}catch(d){console.error("close failed",d)}}')
 replace('c("button",{class:"win-btn close",onClick:Se,title:"关闭"},[...u[18]||(u[18]=[c("svg",{width:"12",height:"12",viewBox:"0 0 12 12"},[c("path",{d:"M1 1L11 11M11 1L1 11",stroke:"currentColor","stroke-width":"1.2"})],-1)])])',
         'c("button",{class:"win-btn close",onClick:Se,title:t.value.closeToTray===true?"最小化到托盘":"关闭"},[...u[18]||(u[18]=[c("svg",{width:"12",height:"12",viewBox:"0 0 12 12"},[c("path",{d:"M1 1L11 11M11 1L1 11",stroke:"currentColor","stroke-width":"1.2"})],-1)])],8,["title"])')
 replace('c("div",{class:"titlebar-right","data-tauri-drag-region":"false"}',
@@ -175,6 +175,8 @@ function('Xo', 'Ji', '''function Xo(event){
     if(typeof onlinePanelOpen!=='undefined'&&onlinePanelOpen.value){event.preventDefault();onlinePanelOpen.value=false;return}
     if(typeof shelfEditBook!=='undefined'&&shelfEditBook.value){event.preventDefault();shelfEditBook.value=null;return}
     if(typeof legadoDebugModal!=='undefined'&&legadoDebugModal.value){event.preventDefault();legadoDebugModal.value=null;return}
+    if(typeof legadoComicDebugModal!=='undefined'&&legadoComicDebugModal.value){event.preventDefault();legadoComicDebugModal.value=null;return}
+    if(typeof homeShowcasePickerOpen!=='undefined'&&homeShowcasePickerOpen.value){event.preventDefault();homeShowcasePickerOpen.value=false;return}
     if(typeof legadoImportPicker!=='undefined'&&legadoImportPicker.value&&!legadoImportPicker.value.committing){event.preventDefault();legadoImportPicker.value=null;return}
     if(typeof legadoEditSource!=='undefined'&&legadoEditSource.value){event.preventDefault();legadoEditSource.value=null;return}
     if(typeof legadoPreview!=='undefined'&&legadoPreview.value){event.preventDefault();legadoPreview.value=null;return}
@@ -374,8 +376,8 @@ replace('await Yl(raw,cfg.rules,{signal})', 'await readerChapterIndex(book,raw,c
 replace('function Qo(d){const value=Math.min(100,Math.max(0,Number(d.target.value)));', 'function Qo(d){seekReaderProgress(Number(d.target.value))}function seekReaderProgress(value){value=Math.min(100,Math.max(0,value));if(typeof isMediaReaderBook==="function"&&isMediaReaderBook(s.value)&&typeof mediaSeekPercent==="function"&&mediaSeekPercent(value))return;if(typeof bookPageSeek==="function"&&bookPageSeek(value))return;')
 replace('index=Math.min(i.value.length-1,Math.floor(position));infJump(index);', 'index=Math.min(i.value.length-1,Math.floor(position));if(deferReaderSectionJump(index,()=>seekReaderProgress(value)))return;infJump(index);')
 replace('function Vi(){Ge(),', 'function Vi(){Ge(),typeof mediaCloseSession==="function"&&mediaCloseSession(),typeof v11HideGuards==="function"&&v11HideGuards(),infPanel.value=false,typeof onlinePanelOpen!=="undefined"&&(onlinePanelOpen.value=false),typeof closeEbookNotePopover==="function"&&closeEbookNotePopover(),typeof closeBookImageLightbox==="function"&&closeBookImageLightbox(),clearBookOpening(),forgetEbookPair(),')
-replace('function Ls(d){const u=A.value.find', 'function Ls(d){if(ebookLocalPath(d)&&s.value?.filepath!==d)deleteStoredEbook(d);const u=A.value.find')
-replace('A.value=[],localStorage.removeItem("xiyue_recents")', 'A.value.forEach(book=>{if(ebookLocalPath(book.filepath)&&book.filepath!==s.value?.filepath)deleteStoredEbook(book.filepath)}),A.value=[],localStorage.removeItem("xiyue_recents")')
+replace('function Ls(d){const u=A.value.find', 'function Ls(d){if(ebookLocalPath(d)&&s.value?.filepath!==d)deleteStoredEbook(d);setTimeout(()=>typeof shelfCleanupUnusedCovers==="function"&&shelfCleanupUnusedCovers(),80);const u=A.value.find')
+replace('A.value=[],localStorage.removeItem("xiyue_recents")', 'A.value.forEach(book=>{if(ebookLocalPath(book.filepath)&&book.filepath!==s.value?.filepath)deleteStoredEbook(book.filepath)}),A.value=[],localStorage.removeItem("xiyue_recents"),setTimeout(()=>typeof shelfCleanupUnusedCovers==="function"&&shelfCleanupUnusedCovers(),80)')
 replace('L&&(y=(N(L)||d.content||"")', 'L&&d.ebookMode!=="native"&&(y=(N(L)||d.content||"")')
 replace('chapterCount:i.value.length,excerpt:y', 'chapterCount:i.value.length,excerpt:y,ebookMode:d.ebookMode,ebookNativeToc:!!d.ebook?.nativeToc')
 a = s.index('function Wi(d,opening)')

@@ -219,7 +219,26 @@
 }
 .media-comic-placeholder.is-fail {
   color: #d64545;
-  border-color: rgba(214, 69, 69, 0.4);
+  border-color: rgba(214, 69, 69, 0.45);
+  background: color-mix(in srgb, rgba(214, 69, 69, 0.08) 70%, var(--panel-bg));
+}
+.media-comic-err-msg {
+  font-size: 12px;
+  opacity: 0.85;
+  max-width: 480px;
+  text-align: center;
+  word-break: break-word;
+}
+.media-btn.is-retry-warn {
+  border-color: rgba(214, 69, 69, 0.55);
+  color: #d64545;
+  background: rgba(214, 69, 69, 0.1);
+  font-weight: 600;
+}
+.media-btn.is-retry-warn:hover:not(:disabled) {
+  background: #d64545;
+  border-color: #d64545;
+  color: #fff;
 }
 .media-comic-status {
   display: flex;

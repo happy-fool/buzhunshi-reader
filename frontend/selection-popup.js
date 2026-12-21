@@ -42,8 +42,10 @@ function annPopupShow(){
   pop.className='ann-selection-popup';
   pop.setAttribute('role','dialog');
   pop.setAttribute('aria-label','选文标注');
-  pop.style.cssText='position:fixed;z-index:10000;max-width:calc(100vw - 16px);width:356px;box-sizing:border-box;';
-  pop.innerHTML='<style>.ann-selection-popup button,.ann-selection-popup textarea{font:inherit;color:inherit;border:1px solid #8887;border-radius:5px;background:transparent;padding:6px;box-sizing:border-box}.ann-selection-popup .ann-actions{display:flex;gap:5px;align-items:center}.ann-selection-popup .ann-colors{display:flex;gap:7px;margin:8px 0}.ann-selection-popup .ann-colors button{width:25px;height:25px;border-radius:50%;padding:0}.ann-selection-popup textarea{width:100%;margin:8px 0;min-height:80px}.ann-selection-popup p{margin:7px 0 0;font-size:12px;opacity:.75}</style><div class="ann-actions"><button data-s="highlight">高亮</button><button data-s="delete" hidden>删除高亮</button><button data-s="copy">复制</button><button data-s="bookmark">书签</button><button data-s="note">笔记</button><button data-s="manage">标注</button><button data-s="close" aria-label="关闭选文操作">×</button></div><div class="ann-colors"></div><div data-editor hidden><textarea aria-label="选文笔记" placeholder="记录这段文字的想法"></textarea><button data-s="save">保存笔记</button></div><p role="status">选择颜色后点击“高亮”</p>';
+  pop.style.cssText='position:fixed;z-index:10000;max-width:min(520px,calc(100vw - 16px));box-sizing:border-box;';
+  const canClean=typeof advCanQuickClean==='function'&&advCanQuickClean(s.value);
+  const isOnlineClean=typeof advIsOnlineBook==='function'&&advIsOnlineBook(s.value);
+  pop.innerHTML='<style>.ann-selection-popup button,.ann-selection-popup textarea,.ann-selection-popup input,.ann-selection-popup select{font:inherit;color:inherit;border:1px solid #8887;border-radius:6px;background:transparent;padding:6px;box-sizing:border-box}.ann-selection-popup .ann-actions-bar{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}.ann-selection-popup .ann-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1 1 auto;min-width:0}.ann-selection-popup .ann-actions button{white-space:nowrap}.ann-selection-popup .ann-close-btn{flex:0 0 auto;width:30px;height:30px;padding:0!important;display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1}.ann-selection-popup .ann-colors{display:flex;align-items:center;gap:8px;margin:8px 0 0}.ann-selection-popup .ann-colors button{width:24px;height:24px;border-radius:50%;padding:0}.ann-selection-popup textarea{width:100%;margin:6px 0;min-height:68px;resize:vertical}.ann-selection-popup p{margin:7px 0 0;font-size:12px;opacity:.78}.ann-selection-popup .ann-clean-box{margin-top:8px;padding-top:8px;border-top:1px solid #8884;display:grid;gap:6px;font-size:12.5px}.ann-selection-popup .ann-clean-box[hidden]{display:none!important}.ann-selection-popup .ann-clean-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.ann-selection-popup .ann-clean-row input{flex:1 1 130px;min-width:0;padding:5px 8px}.ann-selection-popup .ann-clean-row select{padding:5px 8px}</style><div class="ann-actions-bar"><div class="ann-actions"><button data-s="highlight">高亮</button><button data-s="delete" hidden>删除高亮</button><button data-s="copy">复制</button><button data-s="bookmark">书签</button><button data-s="note">笔记</button><button data-s="clean"'+(canClean?'':' hidden')+'>加入清洗</button><button data-s="manage">标注</button></div><button class="ann-close-btn" data-s="close" aria-label="关闭选文操作">×</button></div><div class="ann-colors"></div><div data-editor hidden><textarea aria-label="选文笔记" placeholder="记录这段文字的想法"></textarea><button data-s="save">保存笔记</button></div><div class="ann-clean-box" data-clean-editor hidden><textarea data-clean-pattern aria-label="待清洗文本" placeholder="要清洗去除或替换的文本"></textarea><div class="ann-clean-row"><input type="text" data-clean-replacement aria-label="替换为" placeholder="替换为（留空即删除）">'+(isOnlineClean?'<select data-clean-scope aria-label="清洗范围"><option value="book">仅本书</option><option value="global">全局在线</option></select>':'')+'<button data-s="clean-apply">确认清洗</button></div></div><p role="status">选择颜色后点击“高亮”</p>';
   (document.querySelector('.app')||document.body).append(pop);
   let color=existing?.color||'yellow';
   if(existing){
@@ -94,7 +96,7 @@ function annPopupShow(){
   function save(type){
     try{
       if(picked.filepath!==s.value?.filepath)throw Error('书籍已切换，请重新选择正文');
-      const note=pop.querySelector('textarea').value;
+      const note=pop.querySelector('[data-editor] textarea').value;
       if(type==='note'&&!note.trim())throw Error('请输入笔记');
       const current=infNodes().find(el=>Number(el.dataset.infChapter)===picked.chapterIndex);
       const all=annRead();
@@ -106,11 +108,57 @@ function annPopupShow(){
     }catch(error){status.textContent=error.message}
   }
   for(const type of ['highlight','bookmark'])pop.querySelector('[data-s='+type+']').onclick=()=>save(type);
-  pop.querySelector('[data-s=note]').onclick=()=>{pop.querySelector('[data-editor]').hidden=false;position();pop.querySelector('textarea').focus()};
+  pop.querySelector('[data-s=note]').onclick=()=>{
+    pop.querySelector('[data-clean-editor]').hidden=true;
+    pop.querySelector('[data-editor]').hidden=false;
+    position();
+    pop.querySelector('[data-editor] textarea').focus();
+  };
   pop.querySelector('[data-s=save]').onclick=()=>save('note');
+  const cleanBtn=pop.querySelector('[data-s=clean]');
+  const cleanBox=pop.querySelector('[data-clean-editor]');
+  const cleanPatternEl=pop.querySelector('[data-clean-pattern]');
+  const cleanReplEl=pop.querySelector('[data-clean-replacement]');
+  const cleanScopeEl=pop.querySelector('[data-clean-scope]');
+  if(cleanBtn&&cleanBox){
+    cleanBtn.onclick=()=>{
+      pop.querySelector('[data-editor]').hidden=true;
+      cleanBox.hidden=!cleanBox.hidden;
+      if(!cleanBox.hidden){
+        cleanPatternEl.value=picked.quote||'';
+        status.textContent='确认后将加入文本清洗规则并立即生效（可在工具栏「文本处理」中管理）';
+        position();
+        cleanReplEl.focus();
+      }else{
+        status.textContent='选择颜色后点击“高亮”';
+        position();
+      }
+    };
+    pop.querySelector('[data-s=clean-apply]').onclick=async()=>{
+      try{
+        if(typeof advQuickAddCleanRule!=='function')throw Error('文本清洗模块未就绪');
+        const pat=cleanPatternEl.value;
+        const rep=cleanReplEl.value||'';
+        const scope=cleanScopeEl?cleanScopeEl.value:'book';
+        status.textContent='正在应用清洗规则…';
+        const res=await advQuickAddCleanRule({pattern:pat,replacement:rep,scope});
+        getSelection()?.removeAllRanges();
+        annPopupClose();
+        F(res?.isOnline
+          ? (scope==='global'?'已加入全局在线清洗并实时生效':'已加入本书清洗并实时生效')
+          : `已加入清洗规则并生效（命中 ${res?.hits ?? 0} 处）`);
+      }catch(err){
+        status.textContent=err?.message||String(err);
+      }
+    };
+  }
   pop.querySelector('[data-s=manage]').onclick=()=>{annSelection=picked;annPopupClose(true);annOpen()};
   pop.querySelector('[data-s=close]').onclick=()=>annPopupClose(true);
-  pop.addEventListener('mousedown',event=>{event.stopPropagation();if(event.target.tagName!=='TEXTAREA')event.preventDefault()});
+  pop.addEventListener('mousedown',event=>{
+    event.stopPropagation();
+    const tag=event.target.tagName;
+    if(tag!=='TEXTAREA'&&tag!=='INPUT'&&tag!=='SELECT'&&tag!=='OPTION')event.preventDefault();
+  });
   pop.addEventListener('pointerdown',event=>event.stopPropagation());
   pop.addEventListener('click',event=>event.stopPropagation());
   position();
