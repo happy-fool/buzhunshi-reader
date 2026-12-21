@@ -1043,6 +1043,7 @@ fn interpolate_url_template(tpl: &str, key: &str, page: usize, charset: Option<&
 pub(crate) struct RequestSpec {
     web_js: Option<String>,
     delay: u64,
+    web_timeout_ms: u64,
     url: String,
     method: String,
     body: Option<String>,
@@ -1153,7 +1154,7 @@ pub(crate) fn parse_legado_url_spec(raw: &str, base_url: &str, key: Option<&str>
     }
 
     let mut spec = RequestSpec {
-        web_js: None, delay: 800,
+        web_js: None, delay: 800, web_timeout_ms: 18_000,
         url: String::new(),
         method: "GET".to_string(),
         body: None,
@@ -1165,6 +1166,9 @@ pub(crate) fn parse_legado_url_spec(raw: &str, base_url: &str, key: Option<&str>
         let script = opts["webJs"].as_str().unwrap_or("");
         if !script.is_empty() || matches!(opts["webView"].to_string().trim_matches('"'), "true" | "1") {
             spec.web_js = Some(script.to_owned());
+            if let Some(ms) = opts["webViewTimeoutMs"].as_u64() {
+                spec.web_timeout_ms = ms.clamp(1000, 90_000);
+            }
             if let Ok(ms) = opts["webViewDelayTime"].to_string().trim_matches('"').parse::<u64>() {
                 spec.delay = ms.min(10000);
             }
@@ -1396,7 +1400,7 @@ pub(crate) async fn fetch_spec_raw(
 ) -> Result<(String, String, ResponseMeta), String> {
     if let Some(js) = &spec.web_js {
         if spec.method != "GET" { return Err("WebView2 暂不支持 POST 请求".into()); }
-        return crate::render::render(&spec.url, js, spec.delay).await.map(|(body,url)|(body,url,ResponseMeta::default()));
+        return crate::render::render(&spec.url, js, spec.delay, spec.web_timeout_ms).await.map(|(body,url)|(body,url,ResponseMeta::default()));
     }
     let mut headers = HeaderMap::new();
     let resolved_header = source.header.as_deref().map(|raw| {
@@ -2711,6 +2715,20 @@ fn push_comic_url(
     }
 }
 
+// YiCiYuan permits a request header directive after the entire content rule.
+// Only consume a complete trailing object, never a quoted suffix inside JS.
+fn comic_content_header(rule: &str) -> (&str, &str) {
+    if let Some(pos) = rule.to_ascii_lowercase().rfind("@header:") {
+        let obj = rule[pos + 8..].trim().trim_end_matches(';').trim_end();
+        if obj.starts_with('{') && obj.ends_with('}')
+            && parse_loose_json_options(obj).is_some_and(|v| v.is_object())
+        {
+            return (rule[..pos].trim_end(), obj);
+        }
+    }
+    (rule, "")
+}
+
 pub(crate) fn extract_comic_image_urls(raw: &str, base_url: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -2774,7 +2792,7 @@ pub(crate) fn extract_comic_image_urls(raw: &str, base_url: &str) -> Vec<String>
             if l.is_empty() {
                 continue;
             }
-            if l.starts_with("http://") || l.starts_with("https://") || l.starts_with("//") || l.starts_with('/') {
+            if l.starts_with("http://") || l.starts_with("https://") || l.starts_with("data:image/") || l.starts_with('/') {
                 push_comic_url(&mut out, &mut seen, base_url, l);
             }
         }
@@ -2799,6 +2817,11 @@ pub(crate) async fn fetch_chapter_content_inner(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "书源未配置 ruleContent.content".to_string())?;
+    let (content_rule, image_header) = if is_comic {
+        comic_content_header(content_rule)
+    } else {
+        (content_rule, "")
+    };
 
     let mut pages = Vec::new();
     let mut comic_urls: Vec<String> = Vec::new();
@@ -2897,7 +2920,13 @@ pub(crate) async fn fetch_chapter_content_inner(
             if found.is_empty() && (page > 1 || next_url_raw.is_empty()) {
                 return Err(format!("漫画第 {page} 页未解析到图片地址，请检查 ruleContent.content 或登录状态"));
             }
-            for u in found {
+            for mut u in found {
+                if !image_header.is_empty() && !u.starts_with("data:")
+                    && !u.to_ascii_lowercase().contains("@header:") && !u.contains(",{")
+                {
+                    u.push_str("@Header:");
+                    u.push_str(image_header);
+                }
                 if comic_seen.insert(u.clone()) {
                     comic_urls.push(u);
                 }
@@ -3153,10 +3182,18 @@ pub fn legado_commit_import_sources(
 }
 
 #[tauri::command]
-pub fn legado_export_sources(sources: Vec<LegadoSource>) -> Result<Option<String>, String> {
+pub fn legado_export_sources(
+    sources: Vec<LegadoSource>,
+    suggested_name: Option<String>,
+) -> Result<Option<String>, String> {
+    let fname = suggested_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("legado-sources.json");
     let picked = rfd::FileDialog::new()
-        .set_title("导出 Legado 书源 JSON")
-        .set_file_name("legado-sources.json")
+        .set_title("导出 Legado / 异次元书源 JSON")
+        .set_file_name(fname)
         .add_filter("JSON 文件", &["json"])
         .save_file();
     let Some(path) = picked else {
@@ -3768,6 +3805,7 @@ pub async fn legado_debug_comic_source(
         Some(sample_chapter_url.clone()),
         Some(source.clone()),
         Some(true),
+        None,
     )
     .await
     {
@@ -4803,6 +4841,12 @@ mod compatibility_tests {
         let spec=parse_legado_url_spec(r#"/book,{"webView":true,"webJs":"document.title","webViewDelayTime":250}"#,"https://example.org",None,1);
         assert_eq!(spec.web_js.as_deref(),Some("document.title"));
         assert_eq!(spec.delay,250);
+        assert_eq!(spec.web_timeout_ms,18_000);
+        let long = parse_legado_url_spec(r#"/book,{"webView":true,"webViewTimeoutMs":999999}"#,"https://example.org",None,1);
+        assert_eq!(long.web_timeout_ms,90_000);
+        let images = serde_json::json!({"pages":["data:image/png;base64,AAAA","/2.jpg"]});
+        let urls = extract_comic_image_urls(&eval_json_field(&images,"$.pages[*]"),"https://example.org/");
+        assert_eq!(urls, ["data:image/png;base64,AAAA","https://example.org/2.jpg"]);
     }
 
     #[tokio::test(flavor="multi_thread",worker_threads=2)]
@@ -4864,6 +4908,17 @@ mod compatibility_tests {
             assert_eq!(chapters[0].title, "甲章");
             assert_eq!(chapters[0].url, "https://example.org/read/42.html");
         }
+    }
+
+    #[test]
+    fn comic_header_after_script() {
+        let raw = r#"@js:pages(String(result));@Header:{Referer:"https://example.org/"}"#;
+        let (script, header) = comic_content_header(raw);
+        assert_eq!(script, "@js:pages(String(result));");
+        assert_eq!(header, r#"{Referer:"https://example.org/"}"#);
+        let inline = r#"@js:urls.map(u=>u+'@Header:{"Referer":"x"}')"#;
+        assert_eq!(comic_content_header(inline), (inline, ""));
+        assert_eq!(comic_content_header("@js:x;@Header:{oops}").1, "");
     }
 
     #[test]

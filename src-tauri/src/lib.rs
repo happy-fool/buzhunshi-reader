@@ -42,6 +42,29 @@ fn reveal_main_window(window: Window) {
 }
 
 #[tauri::command]
+fn open_url_in_browser(url: String) -> Result<bool, String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return Err("仅支持打开 http:// 或 https:// 网页地址".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("打开系统浏览器失败: {e}"))?;
+        return Ok(true);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("当前平台暂不支持".to_string())
+    }
+}
+
+#[tauri::command]
 fn hide_to_tray(window: Window) -> bool {
     window.hide().is_ok()
 }
@@ -158,13 +181,15 @@ pub fn run() {
                 let _ = std::fs::create_dir_all(&dir);
                 legado_js::init_cookie_store_path(dir.join("legado_cookies.json"));
             }
-            // Clean up any leftover un-shelved remote covers from previous session
+            // Clean up any leftover un-shelved remote covers and un-saved temporary comic images
             let _ = bookshelf::cleanup_orphan_remote_covers(app.handle(), None);
+            let _ = media::cleanup_all_temp_comic_images(app.handle());
             if let Some(main_win) = app.get_webview_window("main") {
                 let app_for_close = app.handle().clone();
                 main_win.on_window_event(move |event| {
                     if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                         let _ = bookshelf::cleanup_orphan_remote_covers(&app_for_close, None);
+                        let _ = media::cleanup_all_temp_comic_images(&app_for_close);
                     }
                 });
             }
@@ -181,6 +206,7 @@ pub fn run() {
                     "tray-show" => restore_main_window(app),
                     "tray-quit" => {
                         let _ = bookshelf::cleanup_orphan_remote_covers(app, None);
+                        let _ = media::cleanup_all_temp_comic_images(app);
                         app.exit(0);
                     }
                     _ => {}
@@ -205,6 +231,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             reveal_main_window,
             hide_to_tray,
+            open_url_in_browser,
             get_window_logical_size,
             set_window_logical_size,
             set_boss_key,
@@ -266,6 +293,7 @@ pub fn run() {
             media::media_open_pdf,
             media::media_open_comic_archive,
             media::comic_fetch_remote_image,
+            media::comic_release_temp_images,
             media::legado_download_comic,
             updater::updater_get_version,
             updater::updater_check,

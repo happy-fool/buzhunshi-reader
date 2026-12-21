@@ -18,7 +18,7 @@ impl Drop for Hidden {
     }
 }
 
-pub async fn render(raw: &str, script: &str, delay: u64) -> Result<(String, String), String> {
+pub async fn render(raw: &str, script: &str, delay: u64, timeout_ms: u64) -> Result<(String, String), String> {
     let app = APP.get().ok_or("WebView2 需要桌面运行环境")?;
     let url = Url::parse(raw).map_err(|e| e.to_string())?;
     if !matches!(url.scheme(), "https" | "http") || !url.has_host() {
@@ -65,7 +65,7 @@ pub async fn render(raw: &str, script: &str, delay: u64) -> Result<(String, Stri
         return window.__reader310.data||null;
     }})()"#
     );
-    tokio::time::timeout(Duration::from_secs(18), async {
+    tokio::time::timeout(Duration::from_millis(timeout_ms), async {
         loop {
             tokio::time::sleep(Duration::from_millis(180)).await;
             let (tx, rx) = tokio::sync::oneshot::channel();

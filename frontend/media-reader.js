@@ -1,16 +1,41 @@
 /* ==========================================================================
    Lightweight PDF, Local Comic (CBZ/ZIP) & Online Legado Comic Reader
+   Mihon-inspired Comic UI + Smart Temp Cache Auto-Release + Canvas Descrambler
    Zero heavy JS libraries: uses native WebView2 PDF engine + Rust bmedia://
    ========================================================================== */
 
 const mediaState = _(null);
 // mediaState shape:
 // PDF: { type: 'pdf', filepath, filename, size, streamUrl, pageCount, currentPage, pageInput, nightInvert, reloadNonce }
-// Local Comic: { type: 'comic', filepath, filename, size, streamBase, totalPages, chapters, currentPage, mode, zoom, rtl }
-// Online Comic: { type: 'online-comic', bookId, filepath, name, chapterIndex, chapterTitle, totalChapters, rawUrls, resolvedUrls, failedUrls, loading, error, currentPage, mode, zoom, rtl }
+// Local Comic: { type: 'comic', filepath, filename, size, streamBase, totalPages, chapters, currentPage, mode, scaleType, bgMode, webtoonPadding, coverOffset, zoom, invert, brightness, rotate, hudVisible, settingsOpen }
+// Online Comic: { type: 'online-comic', bookId, filepath, name, chapterIndex, chapterTitle, chapterUrl, totalChapters, rawUrls, resolvedUrls, failedUrls, loading, error, currentPage, mode, scaleType, bgMode, webtoonPadding, coverOffset, zoom, invert, brightness, rotate, hudVisible, settingsOpen, retryingMap }
 
 let mediaOnlineLoadTicket = 0;
 let mediaStripScrollRaf = 0;
+let mediaWheelCoolUntil = 0;
+
+const mediaComicModeDefs = [
+  ['webtoon', '条漫（无缝）'],
+  ['vertical', '连续垂直'],
+  ['ltr', '单页 · 左→右'],
+  ['rtl', '单页 · 日漫右→左'],
+  ['double-ltr', '双页 · 左→右'],
+  ['double-rtl', '双页 · 日漫右→左']
+];
+
+const mediaComicScaleDefs = [
+  ['fit-screen', '适应屏幕'],
+  ['fit-width', '适应宽度'],
+  ['fit-height', '适应高度'],
+  ['original', '原始大小']
+];
+
+const mediaComicBgDefs = [
+  ['theme', '跟随主题'],
+  ['black', '纯黑'],
+  ['gray', '深灰'],
+  ['white', '纯白']
+];
 
 function isMediaFileExt(name) {
   return /\.(pdf|cbz)$/i.test(String(name || ''));
@@ -20,28 +45,98 @@ function isMediaReaderBook(book) {
   return Boolean(book && (book.mediaType === 'pdf' || book.mediaType === 'comic' || book.mediaType === 'online-comic'));
 }
 
-function mediaGetSavedComicPrefs() {
+function mediaIsComicBook(book) {
+  return Boolean(book && (book.mediaType === 'comic' || book.mediaType === 'online-comic'));
+}
+
+function mediaIsStripMode(mode) {
+  return mode === 'webtoon' || mode === 'vertical' || mode === 'strip';
+}
+
+function mediaIsDoubleMode(mode) {
+  return mode === 'double-ltr' || mode === 'double-rtl' || mode === 'double';
+}
+
+function mediaIsRtlMode(mode) {
+  return mode === 'rtl' || mode === 'double-rtl';
+}
+
+function mediaGetComicCacheConfig() {
   return {
-    mode: localStorage.getItem('xiyue_comic_mode') || 'strip', // 'strip' | 'single' | 'double'
-    zoom: Math.max(40, Math.min(180, Number(localStorage.getItem('xiyue_comic_zoom')) || 92)),
-    rtl: localStorage.getItem('xiyue_comic_rtl') === 'true',
+    autoReleaseOnExit: localStorage.getItem('xiyue_comic_auto_release_exit') !== 'false',
+    autoReleaseOnChapter: localStorage.getItem('xiyue_comic_auto_release_ch') !== 'false',
+    maxTempMb: Math.max(20, Math.min(2048, Number(localStorage.getItem('xiyue_comic_temp_mb')) || 120))
+  };
+}
+
+function mediaSetComicCacheConfig(patch) {
+  if (typeof patch.autoReleaseOnExit === 'boolean') {
+    localStorage.setItem('xiyue_comic_auto_release_exit', String(patch.autoReleaseOnExit));
+  }
+  if (typeof patch.autoReleaseOnChapter === 'boolean') {
+    localStorage.setItem('xiyue_comic_auto_release_ch', String(patch.autoReleaseOnChapter));
+  }
+  if (typeof patch.maxTempMb === 'number' && Number.isFinite(patch.maxTempMb)) {
+    localStorage.setItem('xiyue_comic_temp_mb', String(Math.max(20, Math.min(2048, Math.round(patch.maxTempMb)))));
+  }
+}
+
+function mediaNormalizeSavedMode() {
+  const v2 = localStorage.getItem('xiyue_comic_mode_v2');
+  if (v2 && mediaComicModeDefs.some(([id]) => id === v2)) return v2;
+  const legacy = localStorage.getItem('xiyue_comic_mode') || 'strip';
+  const legacyRtl = localStorage.getItem('xiyue_comic_rtl') === 'true';
+  if (legacy === 'double') return legacyRtl ? 'double-rtl' : 'double-ltr';
+  if (legacy === 'single') return legacyRtl ? 'rtl' : 'ltr';
+  return 'webtoon';
+}
+
+function mediaGetSavedComicPrefs() {
+  const mode = mediaNormalizeSavedMode();
+  return {
+    mode,
+    scaleType: localStorage.getItem('xiyue_comic_scale') || 'fit-screen',
+    bgMode: localStorage.getItem('xiyue_comic_bg') || 'theme',
+    webtoonPadding: Math.max(0, Math.min(25, Number(localStorage.getItem('xiyue_comic_wt_pad')) || 0)),
+    coverOffset: localStorage.getItem('xiyue_comic_cover_offset') !== 'false',
+    zoom: Math.max(40, Math.min(200, Number(localStorage.getItem('xiyue_comic_zoom')) || 92)),
+    rtl: mediaIsRtlMode(mode),
     invert: localStorage.getItem('xiyue_comic_invert') === 'true',
     brightness: Math.max(50, Math.min(140, Number(localStorage.getItem('xiyue_comic_brightness')) || 100)),
-    rotate: 0
+    rotate: 0,
+    hudVisible: true,
+    settingsOpen: false
   };
 }
 
 function mediaSetComicPref(patch) {
   const st = mediaState.value;
   if (!st || (st.type !== 'comic' && st.type !== 'online-comic')) return;
-  if (patch.mode) localStorage.setItem('xiyue_comic_mode', patch.mode);
+  const nextPatch = { ...patch };
+  if (patch.mode) {
+    localStorage.setItem('xiyue_comic_mode_v2', patch.mode);
+    nextPatch.rtl = mediaIsRtlMode(patch.mode);
+    localStorage.setItem('xiyue_comic_rtl', String(nextPatch.rtl));
+  }
+  if (patch.scaleType) localStorage.setItem('xiyue_comic_scale', patch.scaleType);
+  if (patch.bgMode) localStorage.setItem('xiyue_comic_bg', patch.bgMode);
+  if (typeof patch.webtoonPadding === 'number') localStorage.setItem('xiyue_comic_wt_pad', String(patch.webtoonPadding));
+  if (typeof patch.coverOffset === 'boolean') localStorage.setItem('xiyue_comic_cover_offset', String(patch.coverOffset));
   if (typeof patch.zoom === 'number') localStorage.setItem('xiyue_comic_zoom', String(patch.zoom));
-  if (typeof patch.rtl === 'boolean') localStorage.setItem('xiyue_comic_rtl', String(patch.rtl));
   if (typeof patch.invert === 'boolean') localStorage.setItem('xiyue_comic_invert', String(patch.invert));
   if (typeof patch.brightness === 'number') localStorage.setItem('xiyue_comic_brightness', String(patch.brightness));
-  mediaState.value = { ...st, ...patch };
-  if (patch.mode && patch.mode === 'strip') {
+  mediaState.value = { ...st, ...nextPatch };
+  if (patch.mode && mediaIsStripMode(patch.mode)) {
     Pt(() => mediaScrollToStripPage(mediaState.value?.currentPage || 0));
+  }
+}
+
+function mediaClearBlobCache(preserveActive = false) {
+  const active = preserveActive ? new Set(Object.values(mediaState.value?.resolvedUrls || {})) : null;
+  for (const [key, oldUrl] of mediaProcessedBlobCache) {
+    if (active && active.has(oldUrl)) continue;
+    mediaProcessedBlobCache.delete(key);
+    try { URL.revokeObjectURL(oldUrl); } catch {}
   }
 }
 
@@ -94,7 +189,7 @@ async function mediaProcessComicImageUrl(localUrl, meta = {}) {
     canvas.width = swap ? h : w;
     canvas.height = swap ? w : h;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return localUrl;
+    if (!ctx) throw new Error('画布不可用');
 
     if (dirs?.slices || dirs?.reverse_slices) {
       const n = Math.min(64, Math.max(2, dirs.reverse_slices || dirs.slices));
@@ -135,18 +230,25 @@ async function mediaProcessComicImageUrl(localUrl, meta = {}) {
     if (customHook) {
       await customHook(canvas, ctx, img, { ...meta, directives: dirs || {} });
     }
-    const blob = await new Promise(res => canvas.toBlob(res, 'image/webp', 0.92));
-    if (!blob) return localUrl;
+    const format = Math.max(w, h) > 16383 ? 'image/png' : 'image/webp';
+    const blob = await new Promise(res => canvas.toBlob(res, format, 0.92));
+    if (!blob) throw new Error('图片过大，无法生成重排后的图像');
     const objUrl = URL.createObjectURL(blob);
     mediaProcessedBlobCache.set(cacheKey, objUrl);
     if (mediaProcessedBlobCache.size > 160) {
-      const firstKey = mediaProcessedBlobCache.keys().next().value;
-      const oldUrl = mediaProcessedBlobCache.get(firstKey);
-      mediaProcessedBlobCache.delete(firstKey);
-      try { URL.revokeObjectURL(oldUrl); } catch {}
+      const active = new Set(Object.values(mediaState.value?.resolvedUrls || {}));
+      for (const [key, oldUrl] of mediaProcessedBlobCache) {
+        if (mediaProcessedBlobCache.size <= 160) break;
+        if (key === cacheKey || active.has(oldUrl)) continue;
+        mediaProcessedBlobCache.delete(key);
+        URL.revokeObjectURL(oldUrl);
+      }
     }
     return objUrl;
-  } catch {
+  } catch (err) {
+    if (dirs?.slices || dirs?.reverse_slices || dirs?.h_slices) {
+      throw new Error('图片条带重排失败，' + (err?.message || err));
+    }
     return localUrl;
   }
 }
@@ -174,24 +276,66 @@ function mediaWholeBookPercent() {
   return 0;
 }
 
+function mediaChapterBounds(st = mediaState.value) {
+  if (!st) return { start: 0, count: 0, localIdx: 0, chIdx: 0, totalChapters: 1, title: '' };
+  if (st.type === 'online-comic') {
+    const count = st.rawUrls?.length || 0;
+    const localIdx = Math.max(0, Math.min(Math.max(0, count - 1), st.currentPage || 0));
+    return {
+      start: 0,
+      count,
+      localIdx,
+      chIdx: st.chapterIndex || 0,
+      totalChapters: Math.max(1, st.totalChapters || 1),
+      title: st.chapterTitle || ''
+    };
+  }
+  if (st.type === 'comic') {
+    const chIdx = mediaFindComicChapterIdx(st, st.currentPage || 0);
+    const grp = st.chapters?.[chIdx] || { title: st.filename || '正篇', startIndex: 0, count: st.totalPages || 0 };
+    const count = Math.max(1, grp.count || st.totalPages || 1);
+    const localIdx = Math.max(0, Math.min(count - 1, (st.currentPage || 0) - (grp.startIndex || 0)));
+    return {
+      start: grp.startIndex || 0,
+      count,
+      localIdx,
+      chIdx,
+      totalChapters: Math.max(1, st.chapters?.length || 1),
+      title: grp.title || ''
+    };
+  }
+  return { start: 0, count: 0, localIdx: 0, chIdx: 0, totalChapters: 1, title: '' };
+}
+
+function mediaChapterPercent(st = mediaState.value) {
+  if (!st) return 0;
+  if (st.type === 'pdf') return mediaWholeBookPercent();
+  const bnd = mediaChapterBounds(st);
+  if (!bnd.count) return 0;
+  return Math.min(100, Math.max(0, ((bnd.localIdx + 1) / bnd.count) * 100));
+}
+
 function mediaSaveProgress() {
   const st = mediaState.value;
   if (!st || !s.value || !Kt) return;
-  const pct = mediaWholeBookPercent();
-  U.value = pct;
+  const bookPct = mediaWholeBookPercent();
+  const chPct = mediaChapterPercent(st);
+  // Top reading progress bar reflects CURRENT CHAPTER progress in comic mode!
+  const displayPct = (st.type === 'comic' || st.type === 'online-comic') ? chPct : bookPct;
+  U.value = displayPct;
   if (typeof readerProgressExact !== 'undefined') {
-    readerProgressExact = { chapter: pct, book: pct };
+    readerProgressExact = { chapter: chPct, book: bookPct };
   }
   if (typeof readerProgress !== 'undefined') {
-    readerProgress.value = { chapter: Math.round(pct), book: Math.round(pct) };
+    readerProgress.value = { chapter: Math.round(chPct), book: Math.round(bookPct) };
   }
   if (st.type === 'pdf') {
     If(Kt, {
       chapterIndex: 0,
       scrollTop: 0,
-      percent: pct,
-      bookPercent: pct,
-      chapterPercent: pct,
+      percent: bookPct,
+      bookPercent: bookPct,
+      chapterPercent: bookPct,
       pdfPage: Math.max(1, Number(st.currentPage) || 1),
       infinite: false
     });
@@ -200,20 +344,18 @@ function mediaSaveProgress() {
     If(Kt, {
       chapterIndex: chIdx,
       scrollTop: 0,
-      percent: pct,
-      bookPercent: pct,
-      chapterPercent: pct,
+      percent: bookPct,
+      bookPercent: bookPct,
+      chapterPercent: chPct,
       comicPage: Math.max(0, Number(st.currentPage) || 0),
       infinite: false
     });
   } else if (st.type === 'online-comic') {
-    const pageTotal = Math.max(1, st.rawUrls?.length || 1);
-    const chPct = Math.min(100, ((Math.max(0, st.currentPage) + 1) / pageTotal) * 100);
     If(Kt, {
       chapterIndex: Math.max(0, Number(st.chapterIndex) || 0),
       scrollTop: 0,
-      percent: pct,
-      bookPercent: pct,
+      percent: bookPct,
+      bookPercent: bookPct,
       chapterPercent: chPct,
       comicPage: Math.max(0, Number(st.currentPage) || 0),
       infinite: false
@@ -222,8 +364,13 @@ function mediaSaveProgress() {
 }
 
 function mediaCloseSession() {
+  const prev = mediaState.value;
   mediaOnlineLoadTicket++;
   mediaState.value = null;
+  mediaClearBlobCache(false);
+  if (prev?.type === 'online-comic' && prev.bookId && mediaGetComicCacheConfig().autoReleaseOnExit) {
+    C('comic_release_temp_images', { bookId: prev.bookId, keepUrls: null }).catch(() => {});
+  }
 }
 
 function mediaFindComicChapterIdx(st, pageIdx) {
@@ -234,6 +381,45 @@ function mediaFindComicChapterIdx(st, pageIdx) {
     else break;
   }
   return found;
+}
+
+/* ==========================================================================
+   WebView & System Browser Open for Online Comic Chapters
+   ========================================================================== */
+
+function mediaCurrentComicOriginUrl() {
+  const st = mediaState.value;
+  const sess = onlineSession.value;
+  if (!st || st.type !== 'online-comic' || !sess) return '';
+  const chMeta = sess.chapters?.[st.chapterIndex];
+  const raw = (chMeta?.url || st.chapterUrl || sess.activeSource?.bookSourceUrl || '').trim();
+  const clean = raw.split(',{')[0].split('@Header:')[0].split('@header:')[0].trim();
+  return /^https?:\/\//i.test(clean) ? clean : (sess.activeSource?.bookSourceUrl || '');
+}
+
+async function mediaOpenComicInWebView() {
+  const url = mediaCurrentComicOriginUrl();
+  const st = mediaState.value;
+  if (!url) { F('当前漫画没有可打开的原网页地址'); return; }
+  try {
+    await C('legado_open_login_window', {
+      url,
+      title: `WebView 查看 · ${st?.name || '在线漫画'} · ${st?.chapterTitle || ''}`
+    });
+    F('已在内置 WebView 打开原网页（关闭窗口会自动同步 Cookie）');
+  } catch (err) {
+    F('WebView 打开失败：' + (err?.message || err));
+  }
+}
+
+async function mediaOpenComicInBrowser() {
+  const url = mediaCurrentComicOriginUrl();
+  if (!url) { F('当前漫画没有可打开的原网页地址'); return; }
+  try {
+    await C('open_url_in_browser', { url });
+  } catch (err) {
+    F('浏览器打开失败：' + (err?.message || err));
+  }
 }
 
 /* ==========================================================================
@@ -301,12 +487,7 @@ async function openLocalComicBook(path, opening = null) {
     totalPages: info.totalPages,
     chapters: info.chapters || [{ title: '正篇', startIndex: 0, count: info.totalPages }],
     currentPage: initPage,
-    mode: prefs.mode,
-    zoom: prefs.zoom,
-    rtl: prefs.rtl,
-    invert: prefs.invert,
-    brightness: prefs.brightness,
-    rotate: 0
+    ...prefs
   };
 
   const tocChapters = (info.chapters || []).map(ch => ({
@@ -330,7 +511,7 @@ async function openLocalComicBook(path, opening = null) {
   l.value = mediaFindComicChapterIdx(mediaState.value, initPage);
   Pt(() => {
     mediaSaveProgress();
-    if (prefs.mode === 'strip' && initPage > 0) mediaScrollToStripPage(initPage);
+    if (mediaIsStripMode(prefs.mode) && initPage > 0) mediaScrollToStripPage(initPage);
     if (typeof v11HideGuards === 'function') v11HideGuards();
   });
 }
@@ -339,7 +520,7 @@ async function openLocalComicBook(path, opening = null) {
    Online Legado Comic (bookSourceType === 2) Loader & Progressive Image Proxy
    ========================================================================== */
 
-async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
+async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false, startAtEnd = false) {
   const sess = onlineSession.value;
   if (!sess || !s.value || s.value.filepath !== sess.filepath) return;
   if (chapterIdx < 0 || chapterIdx >= sess.chapters.length) return;
@@ -348,6 +529,8 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
   const prefs = mediaGetSavedComicPrefs();
   const prev = mediaState.value;
 
+  mediaClearBlobCache(false);
+
   mediaState.value = {
     type: 'online-comic',
     bookId: sess.bookId,
@@ -355,6 +538,7 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
     name: sess.name,
     chapterIndex: chapterIdx,
     chapterTitle: chMeta.title,
+    chapterUrl: chMeta.url || '',
     totalChapters: sess.chapters.length,
     rawUrls: [],
     resolvedUrls: {},
@@ -363,11 +547,17 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
     error: '',
     currentPage: 0,
     mode: prev?.mode || prefs.mode,
+    scaleType: prev?.scaleType || prefs.scaleType,
+    bgMode: prev?.bgMode || prefs.bgMode,
+    webtoonPadding: prev?.webtoonPadding ?? prefs.webtoonPadding,
+    coverOffset: prev?.coverOffset ?? prefs.coverOffset,
     zoom: prev?.zoom || prefs.zoom,
     rtl: prev?.rtl ?? prefs.rtl,
     invert: prev?.invert ?? prefs.invert,
     brightness: prev?.brightness ?? prefs.brightness,
     rotate: prev?.rotate ?? 0,
+    hudVisible: prev?.hudVisible ?? true,
+    settingsOpen: false,
     retryingMap: {}
   };
   l.value = chapterIdx;
@@ -394,15 +584,22 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
       mediaState.value = {
         ...mediaState.value,
         loading: false,
-        error: '本章未解析到漫画图片，可点击工具栏「换源」切换其他漫画源重试。'
+        error: '本章未解析到漫画图片，可点击「WebView 打开」查看原站或点击工具栏「换源」重试。'
       };
       return;
+    }
+
+    // Auto-release previous chapter's un-saved temp comic images so disk stays lean!
+    const cacheCfg = mediaGetComicCacheConfig();
+    if (cacheCfg.autoReleaseOnChapter) {
+      C('comic_release_temp_images', { bookId: sess.bookId, keepUrls: urls }).catch(() => {});
     }
 
     onlineCachedMap.value = { ...onlineCachedMap.value, [chapterIdx]: true };
     sess.cachedCount = Math.max(res?.cachedCount ?? 0, Object.keys(onlineCachedMap.value).length);
     onlineSession.value = { ...sess };
 
+    const initPage = startAtEnd ? Math.max(0, urls.length - 1) : 0;
     mediaState.value = {
       ...mediaState.value,
       rawUrls: urls,
@@ -410,9 +607,12 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
       failedUrls: {},
       loading: false,
       error: '',
-      currentPage: 0
+      currentPage: initPage
     };
     mediaSaveProgress();
+    if (startAtEnd && mediaIsStripMode(mediaState.value.mode)) {
+      Pt(() => mediaScrollToStripPage(initPage));
+    }
 
     // Progressive 6-worker concurrent proxy fetch with automatic backoff retry (up to 2 retries)
     let cursor = 0;
@@ -443,16 +643,18 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false) {
 }
 
 async function mediaFetchSingleOnlineComicImage(sess, chMeta, idx, imgUrl, ticket, forceRefresh = false, maxAutoRetries = 2) {
+  const maxCacheMb = mediaGetComicCacheConfig().maxTempMb;
   let lastErr = null;
   for (let attempt = 0; attempt <= maxAutoRetries; attempt++) {
     if (ticket !== mediaOnlineLoadTicket || !mediaState.value) return false;
     try {
-      const localUrl = await C('comic_fetch_remote_image', {
+      const localUrl = imgUrl.startsWith('data:image/') ? imgUrl : await C('comic_fetch_remote_image', {
         bookId: sess.bookId,
         url: imgUrl,
         referer: chMeta?.url || sess.activeSource?.bookSourceUrl || null,
         source: sess.activeSource,
-        forceRefresh: forceRefresh || attempt > 0
+        forceRefresh: forceRefresh || attempt > 0,
+        maxCacheMb
       });
       if (ticket !== mediaOnlineLoadTicket || !mediaState.value) return false;
       const finalUrl = await mediaProcessComicImageUrl(localUrl, { bookId: sess.bookId, pageIndex: idx, rawUrl: imgUrl });
@@ -537,7 +739,7 @@ function mediaMarkComicImageDecodeError(idx) {
 }
 
 /* ==========================================================================
-   Navigation, Jump, PDF Controls & Keyboard Handling
+   Navigation, Jump, Double-Page Spread Pairing, Wheel & Keyboard Handling
    ========================================================================== */
 
 function mediaPdfJump(page) {
@@ -566,19 +768,38 @@ function mediaComicTotalPages(st = mediaState.value) {
   return st.type === 'comic' ? (st.totalPages || 0) : (st.rawUrls?.length || 0);
 }
 
+function mediaComputeSpreadPair(st, cur, total) {
+  if (!mediaIsDoubleMode(st.mode) || total <= 1) return [cur];
+  const offset = st.coverOffset !== false ? 1 : 0;
+  if (offset && cur === 0) return [0];
+  let first = cur;
+  if (offset) {
+    first = cur % 2 === 1 ? cur : Math.max(1, cur - 1);
+  } else {
+    first = cur % 2 === 0 ? cur : cur - 1;
+  }
+  const second = first + 1;
+  if (second < total) {
+    return mediaIsRtlMode(st.mode) ? [second, first] : [first, second];
+  }
+  return [first];
+}
+
 function mediaComicSetPage(targetIdx) {
   const st = mediaState.value;
   if (!st || (st.type !== 'comic' && st.type !== 'online-comic')) return;
   const total = mediaComicTotalPages(st);
   if (total <= 0) return;
-  const clamped = Math.max(0, Math.min(total - 1, targetIdx));
+  const clamped = Math.max(0, Math.min(total - 1, Math.round(targetIdx)));
   mediaState.value = { ...st, currentPage: clamped };
   if (st.type === 'comic') {
     l.value = mediaFindComicChapterIdx(st, clamped);
   }
   mediaSaveProgress();
-  if (st.mode === 'strip') {
+  if (mediaIsStripMode(st.mode)) {
     Pt(() => mediaScrollToStripPage(clamped));
+  } else if (b.value) {
+    b.value.scrollTop = 0;
   }
 }
 
@@ -589,7 +810,12 @@ function mediaScrollToStripPage(pageIdx) {
   if (target) target.scrollIntoView({ behavior: 'auto', block: 'start' });
 }
 
-function mediaComicStep(delta) {
+function mediaFitLongPage(event) {
+  const img = event.currentTarget;
+  img.classList.toggle('is-long-page', img.naturalWidth > 0 && img.naturalHeight >= img.naturalWidth * 2.2);
+}
+
+function mediaComicStep(delta, forcePage = false) {
   const st = mediaState.value;
   if (!st) return false;
   if (st.type === 'pdf') {
@@ -597,25 +823,47 @@ function mediaComicStep(delta) {
     return true;
   }
   if (st.type !== 'comic' && st.type !== 'online-comic') return false;
-  if (st.mode === 'strip') {
+  if (mediaIsStripMode(st.mode)) {
     const box = b.value;
-    if (box) box.scrollBy({ top: delta * box.clientHeight * 0.85, behavior: 'smooth' });
+    if (box) {
+      if (delta > 0 && box.scrollTop >= box.scrollHeight - box.clientHeight - 4 && st.type === 'online-comic' && st.chapterIndex < st.totalChapters - 1) {
+        mediaLoadOnlineComicChapter(st.chapterIndex + 1, false, false);
+        return true;
+      }
+      box.scrollBy({ top: delta * box.clientHeight * 0.85, behavior: 'smooth' });
+    }
     return true;
   }
+  const box = b.value;
+  if (!forcePage && box?.querySelector('.media-comic-img-fit.is-long-page')) {
+    const left = delta > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop;
+    if (left > 2) {
+      const bar = box.querySelector('.mihon-top-hud')?.offsetHeight || 0;
+      box.scrollBy({ top: delta * Math.max(40, (box.clientHeight - bar) * 0.85), behavior: 'smooth' });
+      return true;
+    }
+  }
   const total = mediaComicTotalPages(st);
-  const step = st.mode === 'double' ? 2 : 1;
-  const next = st.currentPage + delta * step;
+  let next;
+  if (mediaIsDoubleMode(st.mode)) {
+    const pair = mediaComputeSpreadPair(st, st.currentPage, total);
+    const minP = Math.min(...pair);
+    const maxP = Math.max(...pair);
+    next = delta > 0 ? maxP + 1 : minP - 1;
+  } else {
+    next = st.currentPage + delta;
+  }
   if (next >= 0 && next < total) {
     mediaComicSetPage(next);
     return true;
   }
   if (st.type === 'online-comic') {
     if (delta > 0 && st.chapterIndex < st.totalChapters - 1) {
-      mediaLoadOnlineComicChapter(st.chapterIndex + 1);
+      mediaLoadOnlineComicChapter(st.chapterIndex + 1, false, false);
       return true;
     }
     if (delta < 0 && st.chapterIndex > 0) {
-      mediaLoadOnlineComicChapter(st.chapterIndex - 1);
+      mediaLoadOnlineComicChapter(st.chapterIndex - 1, false, true);
       return true;
     }
   }
@@ -652,20 +900,11 @@ function mediaSeekPercent(pct) {
     }
     return true;
   }
-  if (st.type === 'comic') {
-    const total = Math.max(1, st.totalPages);
-    mediaComicSetPage(Math.min(total - 1, Math.floor((clamped / 100) * total)));
-    return true;
-  }
-  if (st.type === 'online-comic') {
-    const chTotal = Math.max(1, st.totalChapters);
-    const chIdx = Math.min(chTotal - 1, Math.floor((clamped / 100) * chTotal));
-    if (chIdx !== st.chapterIndex) {
-      mediaLoadOnlineComicChapter(chIdx);
-    } else {
-      const total = Math.max(1, st.rawUrls?.length || 1);
-      mediaComicSetPage(Math.min(total - 1, Math.floor(((clamped / 100) * chTotal - chIdx) * total)));
-    }
+  // Comic progress bar seeks WITHIN CURRENT CHAPTER!
+  const bnd = mediaChapterBounds(st);
+  if (bnd.count > 0) {
+    const targetLocal = Math.min(bnd.count - 1, Math.floor((clamped / 100) * bnd.count));
+    mediaComicSetPage(bnd.start + targetLocal);
     return true;
   }
   return false;
@@ -673,7 +912,7 @@ function mediaSeekPercent(pct) {
 
 function mediaHandleStripScroll() {
   const st = mediaState.value;
-  if (!st || (st.type !== 'comic' && st.type !== 'online-comic') || st.mode !== 'strip') return;
+  if (!st || (st.type !== 'comic' && st.type !== 'online-comic') || !mediaIsStripMode(st.mode)) return;
   if (mediaStripScrollRaf) return;
   mediaStripScrollRaf = requestAnimationFrame(() => {
     mediaStripScrollRaf = 0;
@@ -699,25 +938,55 @@ function mediaHandleStripScroll() {
   });
 }
 
+function mediaHandlePagedWheel(event) {
+  const st = mediaState.value;
+  if (!st || (st.type !== 'comic' && st.type !== 'online-comic') || mediaIsStripMode(st.mode)) return;
+  if (st.settingsOpen) return;
+  const box = b.value;
+  if (box && box.scrollHeight > box.clientHeight + 6) {
+    const atTop = box.scrollTop <= 2;
+    const atBot = box.scrollTop >= box.scrollHeight - box.clientHeight - 2;
+    if ((event.deltaY > 0 && !atBot) || (event.deltaY < 0 && !atTop)) return;
+  }
+  if (Math.abs(event.deltaY) < 10) return;
+  event.preventDefault();
+  const now = Date.now();
+  if (now < mediaWheelCoolUntil) return;
+  mediaWheelCoolUntil = now + 220;
+  mediaComicStep(event.deltaY > 0 ? 1 : -1, true);
+}
+
+function mediaToggleComicHud() {
+  const st = mediaState.value;
+  if (!st || (st.type !== 'comic' && st.type !== 'online-comic')) return;
+  const next = !st.hudVisible;
+  mediaState.value = { ...st, hudVisible: next, settingsOpen: next ? st.settingsOpen : false };
+}
+
 document.addEventListener('keydown', event => {
   const st = mediaState.value;
   if (!st || !s.value || !isMediaReaderBook(s.value)) return;
   if (event.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
+  if (st.type !== 'comic' && st.type !== 'online-comic') return;
+  const isRtl = mediaIsRtlMode(st.mode);
+  const isStrip = mediaIsStripMode(st.mode);
   if (event.key === 'ArrowRight' || event.key === 'PageDown') {
-    if (st.type === 'comic' || st.type === 'online-comic') {
-      event.preventDefault();
-      mediaComicStep(st.rtl && st.mode !== 'strip' ? -1 : 1);
-    }
+    event.preventDefault();
+    mediaComicStep(isRtl && !isStrip ? -1 : 1);
   } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
-    if (st.type === 'comic' || st.type === 'online-comic') {
-      event.preventDefault();
-      mediaComicStep(st.rtl && st.mode !== 'strip' ? 1 : -1);
-    }
+    event.preventDefault();
+    mediaComicStep(isRtl && !isStrip ? 1 : -1);
+  } else if (event.key === ' ') {
+    event.preventDefault();
+    mediaComicStep(event.shiftKey ? -1 : 1);
+  } else if (event.key === 'h' || event.key === 'H') {
+    event.preventDefault();
+    mediaToggleComicHud();
   }
 });
 
 /* ==========================================================================
-   Renderer: PDF Viewer & Comic Viewer (Strip / Single / Double)
+   Renderer: PDF Viewer & Mihon-Inspired Comic Viewer
    ========================================================================== */
 
 function mediaPageSrc(st, idx) {
@@ -785,13 +1054,21 @@ function renderMediaReaderView() {
     ], -2));
   }
 
-  // Local Comic (.cbz/.zip) OR Online Legado Comic (bookSourceType === 2)
+  // Mihon-Inspired Local & Online Comic Viewer
   const isOnline = st.type === 'online-comic';
   const total = mediaComicTotalPages(st);
   const cur = Math.max(0, Math.min(Math.max(0, total - 1), st.currentPage || 0));
+  const bnd = mediaChapterBounds(st);
+  const isStrip = mediaIsStripMode(st.mode);
+  const isDouble = mediaIsDoubleMode(st.mode);
+  const isRtl = mediaIsRtlMode(st.mode);
+  const scaleType = st.scaleType || 'fit-screen';
+  const bgMode = st.bgMode || 'theme';
+  const hudVisible = st.hudVisible !== false;
   const failedCount = isOnline ? Object.keys(st.failedUrls || {}).length : 0;
   const brightness = st.brightness || 100;
   const rotate = st.rotate || 0;
+  const modeLabel = (mediaComicModeDefs.find(([id]) => id === st.mode) || ['', '条漫'])[1];
   const imgFilter = [
     st.invert ? 'invert(0.9) hue-rotate(180deg)' : '',
     brightness !== 100 ? `brightness(${brightness}%)` : ''
@@ -800,59 +1077,16 @@ function renderMediaReaderView() {
     filter: imgFilter,
     transform: rotate ? `rotate(${rotate}deg)` : ''
   };
-  const cycleBrightness = () => {
-    const steps = [100, 85, 70, 115];
-    const idx = steps.indexOf(brightness);
-    mediaSetComicPref({ brightness: steps[(idx + 1) % steps.length] });
-  };
+  const cacheCfg = mediaGetComicCacheConfig();
 
-  const controlBar = c('div', { class: 'media-control-bar' }, [
-    c('span', { class: 'media-badge is-comic' }, isOnline ? '在线漫画' : '本地漫画'),
-    c('div', { class: 'media-ctrl-group' }, [
-      ['strip', '条漫滚动'],
-      ['single', '单页'],
-      ['double', '双页']
-    ].map(([id, label]) =>
-      c('button', {
-        key: id,
-        type: 'button',
-        class: ue(['media-btn', { active: st.mode === id }]),
-        onClick: () => mediaSetComicPref({ mode: id })
-      }, label)
-    )),
-    st.mode === 'double' ? c('button', {
-      type: 'button',
-      class: ue(['media-btn', { active: st.rtl }]),
-      title: '切换双页排布方向（日漫右向左 / 普通左向右）',
-      onClick: () => mediaSetComicPref({ rtl: !st.rtl })
-    }, st.rtl ? '日漫右→左' : '左→右') : null,
-    c('div', { class: 'media-ctrl-group' }, [
-      c('button', { type: 'button', class: 'media-btn', onClick: () => mediaSetComicPref({ zoom: Math.max(40, st.zoom - 10) }) }, '−'),
-      c('span', { class: 'media-zoom-label' }, `${st.zoom}%`),
-      c('button', { type: 'button', class: 'media-btn', onClick: () => mediaSetComicPref({ zoom: Math.min(180, st.zoom + 10) }) }, '+')
+  // Top Mihon HUD Bar
+  const topHud = c('div', { class: ue(['mihon-top-hud', { 'is-hidden': !hudVisible }]) }, [
+    c('div', { class: 'mihon-hud-left' }, [
+      c('span', { class: 'media-badge is-comic' }, isOnline ? '在线漫画' : '本地漫画'),
+      c('span', { class: 'mihon-ch-title', title: bnd.title }, bnd.title || st.name || st.filename),
+      c('span', { class: 'mihon-mode-pill' }, modeLabel)
     ]),
-    c('div', { class: 'media-ctrl-group' }, [
-      c('button', {
-        type: 'button',
-        class: ue(['media-btn', { active: !!st.invert }]),
-        title: '通用图像处理：漫画夜间反色',
-        onClick: () => mediaSetComicPref({ invert: !st.invert })
-      }, st.invert ? '反色：开' : '反色'),
-      c('button', {
-        type: 'button',
-        class: ue(['media-btn', { active: brightness !== 100 }]),
-        title: '通用图像处理：循环切换图片亮度（100% / 85% / 70% / 115%）',
-        onClick: cycleBrightness
-      }, `亮度 ${brightness}%`),
-      c('button', {
-        type: 'button',
-        class: ue(['media-btn', { active: rotate !== 0 }]),
-        title: '通用图像处理：顺时针旋转 90°',
-        onClick: () => mediaSetComicPref({ rotate: (rotate + 90) % 360 })
-      }, rotate ? `旋转 ${rotate}°` : '旋转')
-    ]),
-    c('div', { class: 'media-ctrl-group media-ctrl-right' }, [
-      c('span', { class: 'media-page-stat' }, total ? `第 ${cur + 1} / ${total} 页` : '加载中…'),
+    c('div', { class: 'mihon-hud-actions' }, [
       failedCount > 0 ? c('button', {
         type: 'button',
         class: 'media-btn is-retry-warn',
@@ -860,20 +1094,177 @@ function renderMediaReaderView() {
         onClick: mediaRetryAllFailedComicImages
       }, `重试失败页 (${failedCount})`) : null,
       isOnline ? c('button', {
-        type: 'button', class: 'media-btn', disabled: st.chapterIndex <= 0,
-        onClick: () => mediaLoadOnlineComicChapter(st.chapterIndex - 1)
-      }, '上一话') : null,
-      isOnline ? c('button', {
-        type: 'button', class: 'media-btn', disabled: st.chapterIndex >= st.totalChapters - 1,
-        onClick: () => mediaLoadOnlineComicChapter(st.chapterIndex + 1)
-      }, '下一话') : null,
+        type: 'button', class: 'media-btn',
+        title: '在内置 WebView 窗口打开本章原网页（支持验证与自动同步 Cookie）',
+        onClick: mediaOpenComicInWebView
+      }, 'WebView 打开') : null,
       isOnline ? c('button', {
         type: 'button', class: 'media-btn',
+        title: '使用系统默认浏览器打开本章原网页',
+        onClick: mediaOpenComicInBrowser
+      }, '浏览器打开') : null,
+      isOnline ? c('button', {
+        type: 'button', class: 'media-btn',
+        title: '忽略缓存重新拉取当前话图片列表与图片',
         onClick: () => mediaLoadOnlineComicChapter(st.chapterIndex, true)
-      }, '重拉本话') : null
+      }, '重拉本话') : null,
+      c('button', {
+        type: 'button',
+        class: ue(['media-btn', { active: !!st.settingsOpen }]),
+        title: '打开 Mihon 风格漫画阅读设置（翻页模式 / 图片格式 / 背景 / 滤镜 / 缓存）',
+        onClick: () => { mediaState.value = { ...st, settingsOpen: !st.settingsOpen, hudVisible: true }; }
+      }, '⚙ 阅读设置'),
+      c('button', {
+        type: 'button',
+        class: 'media-btn',
+        title: '隐藏上下菜单进入纯享沉浸模式（快捷键 H 或点击画面中央恢复）',
+        onClick: mediaToggleComicHud
+      }, '沉浸')
     ])
   ]);
 
+  // Mihon Floating Reader Settings Drawer
+  const settingsDrawer = st.settingsOpen ? c('div', {
+    class: 'mihon-settings-backdrop',
+    onClick: e => { if (e.target === e.currentTarget) mediaState.value = { ...st, settingsOpen: false }; }
+  }, [
+    c('section', { class: 'mihon-settings-sheet', role: 'dialog', 'aria-label': '漫画阅读设置' }, [
+      c('header', { class: 'mihon-sheet-head' }, [
+        c('strong', null, '漫画阅读设置（Mihon 排版与缓存）'),
+        c('button', { type: 'button', class: 'media-btn', onClick: () => { mediaState.value = { ...st, settingsOpen: false }; } }, '完成')
+      ]),
+      c('div', { class: 'mihon-sheet-body' }, [
+        c('div', { class: 'mihon-sheet-group' }, [
+          c('span', { class: 'mihon-sheet-label' }, '翻页与阅读模式（各模式窗口大小独立记忆）'),
+          c('div', { class: 'mihon-chip-grid' }, mediaComicModeDefs.map(([id, label]) =>
+            c('button', {
+              key: id, type: 'button',
+              class: ue(['media-btn', { active: st.mode === id }]),
+              onClick: () => mediaSetComicPref({ mode: id })
+            }, label)
+          ))
+        ]),
+        c('div', { class: 'mihon-sheet-group' }, [
+          c('span', { class: 'mihon-sheet-label' }, '图片格式与缩放适配'),
+          c('div', { class: 'mihon-chip-row' }, mediaComicScaleDefs.map(([id, label]) =>
+            c('button', {
+              key: id, type: 'button',
+              class: ue(['media-btn', { active: scaleType === id }]),
+              onClick: () => mediaSetComicPref({ scaleType: id })
+            }, label)
+          )),
+          c('div', { class: 'mihon-slider-row' }, [
+            c('span', null, `缩放比例：${st.zoom}%`),
+            c('input', {
+              type: 'range', min: 40, max: 200, step: 4, value: st.zoom,
+              onInput: e => mediaSetComicPref({ zoom: Number(e.target.value) })
+            }),
+            c('button', { type: 'button', class: 'media-btn', onClick: () => mediaSetComicPref({ zoom: 100 }) }, '100%')
+          ])
+        ]),
+        isStrip ? c('div', { class: 'mihon-sheet-group' }, [
+          c('span', { class: 'mihon-sheet-label' }, `条漫左右留白边距：${st.webtoonPadding || 0}%`),
+          c('div', { class: 'mihon-chip-row' }, [0, 5, 10, 15, 20].map(pad =>
+            c('button', {
+              key: pad, type: 'button',
+              class: ue(['media-btn', { active: (st.webtoonPadding || 0) === pad }]),
+              onClick: () => mediaSetComicPref({ webtoonPadding: pad })
+            }, pad === 0 ? '无边距' : `${pad}%`)
+          ))
+        ]) : null,
+        isDouble ? c('div', { class: 'mihon-sheet-group' }, [
+          c('label', { class: 'mihon-check-row' }, [
+            c('input', {
+              type: 'checkbox',
+              checked: st.coverOffset !== false,
+              onChange: e => mediaSetComicPref({ coverOffset: e.target.checked })
+            }),
+            c('span', null, '双页首图单独成页（封面偏移，日漫跨页对齐）')
+          ])
+        ]) : null,
+        c('div', { class: 'mihon-sheet-group' }, [
+          c('span', { class: 'mihon-sheet-label' }, '画布背景色与图像滤镜'),
+          c('div', { class: 'mihon-chip-row' }, [
+            ...mediaComicBgDefs.map(([id, label]) =>
+              c('button', {
+                key: id, type: 'button',
+                class: ue(['media-btn', { active: bgMode === id }]),
+                onClick: () => mediaSetComicPref({ bgMode: id })
+              }, label)
+            ),
+            c('button', {
+              type: 'button',
+              class: ue(['media-btn', { active: !!st.invert }]),
+              onClick: () => mediaSetComicPref({ invert: !st.invert })
+            }, st.invert ? '反色：开' : '夜间反色'),
+            c('button', {
+              type: 'button',
+              class: ue(['media-btn', { active: rotate !== 0 }]),
+              onClick: () => mediaSetComicPref({ rotate: (rotate + 90) % 360 })
+            }, rotate ? `旋转 ${rotate}°` : '旋转 90°')
+          ]),
+          c('div', { class: 'mihon-slider-row' }, [
+            c('span', null, `图片亮度：${brightness}%`),
+            c('input', {
+              type: 'range', min: 50, max: 140, step: 5, value: brightness,
+              onInput: e => mediaSetComicPref({ brightness: Number(e.target.value) })
+            }),
+            c('button', { type: 'button', class: 'media-btn', onClick: () => mediaSetComicPref({ brightness: 100 }) }, '重置')
+          ])
+        ]),
+        isOnline ? c('div', { class: 'mihon-sheet-group' }, [
+          c('span', { class: 'mihon-sheet-label' }, '临时漫画图片缓存与自动释放（防止磁盘膨胀）'),
+          c('label', { class: 'mihon-check-row' }, [
+            c('input', {
+              type: 'checkbox',
+              checked: cacheCfg.autoReleaseOnChapter,
+              onChange: e => {
+                mediaSetComicCacheConfig({ autoReleaseOnChapter: e.target.checked });
+                mediaState.value = { ...st };
+              }
+            }),
+            c('span', null, '切换章节时自动释放上一话未保存的临时图片')
+          ]),
+          c('label', { class: 'mihon-check-row' }, [
+            c('input', {
+              type: 'checkbox',
+              checked: cacheCfg.autoReleaseOnExit,
+              onChange: e => {
+                mediaSetComicCacheConfig({ autoReleaseOnExit: e.target.checked });
+                mediaState.value = { ...st };
+              }
+            }),
+            c('span', null, '退出阅读或关闭软件时自动释放全部未保存的临时漫画图片')
+          ]),
+          c('div', { class: 'mihon-chip-row' }, [
+            c('span', { class: 'media-page-stat' }, '临时缓存上限：'),
+            ...[50, 120, 250, 500].map(mb =>
+              c('button', {
+                key: mb, type: 'button',
+                class: ue(['media-btn', { active: cacheCfg.maxTempMb === mb }]),
+                onClick: () => {
+                  mediaSetComicCacheConfig({ maxTempMb: mb });
+                  mediaState.value = { ...st };
+                  F(`临时漫画缓存上限已设为 ${mb} MB`);
+                }
+              }, `${mb} MB`)
+            ),
+            c('button', {
+              type: 'button', class: 'media-btn is-retry-warn',
+              onClick: async () => {
+                try {
+                  const res = await C('comic_release_temp_images', { bookId: st.bookId, keepUrls: st.rawUrls || [] });
+                  F(`已释放 ${res?.removedFiles || 0} 张旧临时漫画图（${typeof formatCacheBytes === 'function' ? formatCacheBytes(res?.freedBytes || 0) : ''}）`);
+                } catch {}
+              }
+            }, '立即清理旧图')
+          ])
+        ]) : null
+      ])
+    ])
+  ]) : null;
+
+  // Stage Content
   let stageNode;
   if (st.loading) {
     stageNode = c('div', { class: 'media-comic-status' }, [
@@ -882,13 +1273,28 @@ function renderMediaReaderView() {
   } else if (st.error) {
     stageNode = c('div', { class: 'media-comic-status is-error' }, [
       c('p', null, st.error),
-      isOnline ? c('button', { type: 'button', class: 'media-btn active', onClick: () => mediaLoadOnlineComicChapter(st.chapterIndex, true) }, '重试加载') : null
+      c('div', { class: 'media-ctrl-group' }, [
+        isOnline ? c('button', { type: 'button', class: 'media-btn active', onClick: () => mediaLoadOnlineComicChapter(st.chapterIndex, true) }, '重试加载') : null,
+        isOnline ? c('button', { type: 'button', class: 'media-btn', onClick: mediaOpenComicInWebView }, 'WebView 打开') : null,
+        isOnline ? c('button', { type: 'button', class: 'media-btn', onClick: mediaOpenComicInBrowser }, '浏览器打开') : null
+      ])
     ]);
-  } else if (st.mode === 'strip') {
+  } else if (isStrip) {
     const indices = Array.from({ length: total }, (_, idx) => idx);
     stageNode = c('div', {
-      class: 'media-comic-strip',
-      style: { '--comic-zoom': st.zoom + '%' }
+      class: ue([
+        'media-comic-strip',
+        st.mode === 'vertical' ? 'is-vertical-gap' : 'is-webtoon',
+        'scale-' + scaleType
+      ]),
+      style: {
+        '--comic-zoom': st.zoom / 100,
+        '--comic-wt-pad': (st.webtoonPadding || 0) + '%'
+      },
+      onClick: e => {
+        if (e.target.closest('button,input,select,a')) return;
+        mediaToggleComicHud();
+      }
     }, [
       ...indices.map(idx => {
         const src = mediaPageSrc(st, idx);
@@ -908,33 +1314,41 @@ function renderMediaReaderView() {
               ? c('div', { class: 'media-comic-placeholder is-fail' }, [
                   c('strong', null, `第 ${idx + 1} 页加载失败`),
                   c('span', { class: 'media-comic-err-msg' }, err),
-                  c('button', { type: 'button', class: 'media-btn active', onClick: () => mediaRetryOnlineComicImage(idx) }, `重试第 ${idx + 1} 页`)
+                  c('button', { type: 'button', class: 'media-btn active', onClick: e => { e.stopPropagation(); mediaRetryOnlineComicImage(idx); } }, `重试第 ${idx + 1} 页`)
                 ])
               : c('div', { class: 'media-comic-placeholder' }, retrying ? `正在重新拉取第 ${idx + 1} / ${total} 页…` : `正在加载第 ${idx + 1} / ${total} 页…`)
         ]);
       }),
       isOnline ? c('div', { class: 'media-comic-chapter-foot' }, [
         st.chapterIndex > 0
-          ? c('button', { type: 'button', class: 'media-btn', onClick: () => mediaLoadOnlineComicChapter(st.chapterIndex - 1) }, '← 上一话')
+          ? c('button', { type: 'button', class: 'media-btn', onClick: e => { e.stopPropagation(); mediaLoadOnlineComicChapter(st.chapterIndex - 1); } }, '← 上一话')
           : null,
         st.chapterIndex < st.totalChapters - 1
-          ? c('button', { type: 'button', class: 'media-btn active', onClick: () => mediaLoadOnlineComicChapter(st.chapterIndex + 1) }, '继续阅读下一话 →')
+          ? c('button', { type: 'button', class: 'media-btn active', onClick: e => { e.stopPropagation(); mediaLoadOnlineComicChapter(st.chapterIndex + 1); } }, '继续阅读下一话 →')
           : c('span', { class: 'media-page-stat' }, '已是最新一话')
       ]) : null
     ]);
   } else {
-    // Single-page or Double-page spread mode
-    const pair = st.mode === 'double' && cur + 1 < total
-      ? (st.rtl ? [cur + 1, cur] : [cur, cur + 1])
-      : [cur];
+    // Mihon Paged Mode (Single LTR / Single RTL / Double LTR / Double RTL) with 3-Zone Tap
+    const pair = mediaComputeSpreadPair(st, cur, total);
     stageNode = c('div', {
-      class: ue(['media-comic-paged', st.mode === 'double' ? 'is-double' : 'is-single']),
-      style: { '--comic-zoom': st.zoom + '%' },
+      class: ue([
+        'media-comic-paged',
+        isDouble ? 'is-double' : 'is-single',
+        'scale-' + scaleType
+      ]),
+      style: { '--comic-zoom': st.zoom / 100 },
+      onWheel: mediaHandlePagedWheel,
       onClick: e => {
-        if (e.target.closest('button')) return;
+        if (e.target.closest('button,input,select,a')) return;
         const rect = e.currentTarget.getBoundingClientRect();
-        const rightHalf = (e.clientX - rect.left) > rect.width / 2;
-        const dir = rightHalf ? (st.rtl ? -1 : 1) : (st.rtl ? 1 : -1);
+        const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+        if (relX >= 0.3 && relX <= 0.7) {
+          mediaToggleComicHud();
+          return;
+        }
+        const clickedRight = relX > 0.7;
+        const dir = clickedRight ? (isRtl ? -1 : 1) : (isRtl ? 1 : -1);
         mediaComicStep(dir);
       }
     }, [
@@ -946,6 +1360,7 @@ function renderMediaReaderView() {
           src
             ? c('img', {
                 class: 'media-comic-img-fit',
+                onLoad: mediaFitLongPage,
                 src,
                 style: imgStyle,
                 alt: `第 ${idx + 1} 页`,
@@ -955,21 +1370,65 @@ function renderMediaReaderView() {
               ? c('div', { class: 'media-comic-placeholder is-fail' }, [
                   c('strong', null, `第 ${idx + 1} 页加载失败`),
                   c('span', { class: 'media-comic-err-msg' }, err),
-                  c('button', { type: 'button', class: 'media-btn active', onClick: () => mediaRetryOnlineComicImage(idx) }, `重试第 ${idx + 1} 页`)
+                  c('button', { type: 'button', class: 'media-btn active', onClick: e => { e.stopPropagation(); mediaRetryOnlineComicImage(idx); } }, `重试第 ${idx + 1} 页`)
                 ])
               : c('div', { class: 'media-comic-placeholder' }, retrying ? `正在重新拉取第 ${idx + 1} 页…` : `加载第 ${idx + 1} 页…`)
         ]);
-      })),
-      c('div', { class: 'media-comic-paged-nav' }, [
-        c('button', { type: 'button', class: 'media-btn', onClick: () => mediaComicStep(-1) }, '← 上一页'),
-        c('span', { class: 'media-page-stat' }, `第 ${cur + 1}${pair.length === 2 ? `–${cur + 2}` : ''} / ${total} 页`),
-        c('button', { type: 'button', class: 'media-btn', onClick: () => mediaComicStep(1) }, '下一页 →')
-      ])
+      }))
     ]);
   }
 
-  return (R(), O('div', { class: 'media-reader-root media-comic-root' }, [
-    controlBar,
-    stageNode
+  // Bottom Mihon Chapter-Only Page Seeker HUD
+  const hasPrevCh = bnd.chIdx > 0;
+  const hasNextCh = bnd.chIdx < bnd.totalChapters - 1;
+  const chPctNum = Math.round(mediaChapterPercent(st));
+  const bottomHud = c('div', { class: ue(['mihon-bottom-hud', { 'is-hidden': !hudVisible }]) }, [
+    c('button', {
+      type: 'button',
+      class: 'mihon-hud-nav-btn',
+      disabled: !hasPrevCh,
+      title: '上一话',
+      onClick: () => mediaJumpChapter(bnd.chIdx - 1)
+    }, '‹ 上一话'),
+    c('div', { class: 'mihon-seeker-wrap' }, [
+      c('span', { class: 'mihon-seeker-num' }, bnd.count ? `${bnd.localIdx + 1}` : '0'),
+      c('input', {
+        type: 'range',
+        class: ue(['mihon-seeker-slider', { 'is-rtl': isRtl && !isStrip }]),
+        min: 0,
+        max: Math.max(0, bnd.count - 1),
+        value: bnd.localIdx,
+        disabled: bnd.count <= 1,
+        'aria-label': '本章节页码进度',
+        onInput: e => mediaComicSetPage(bnd.start + Number(e.target.value))
+      }),
+      c('span', { class: 'mihon-seeker-num' }, `${bnd.count}`),
+      c('span', { class: 'mihon-seeker-pct' }, `本章 ${chPctNum}%`)
+    ]),
+    c('button', {
+      type: 'button',
+      class: 'mihon-hud-nav-btn',
+      disabled: !hasNextCh,
+      title: '下一话',
+      onClick: () => mediaJumpChapter(bnd.chIdx + 1)
+    }, '下一话 ›')
+  ]);
+
+  // Subtle floating page badge when HUD is hidden (Mihon style)
+  const miniIndicator = !hudVisible && bnd.count ? c('button', {
+    type: 'button',
+    class: 'mihon-mini-pill',
+    title: '点击恢复漫画菜单栏 (快捷键 H)',
+    onClick: mediaToggleComicHud
+  }, `${bnd.localIdx + 1} / ${bnd.count}`) : null;
+
+  return (R(), O('div', {
+    class: ue(['media-reader-root media-comic-root', 'mihon-bg-' + bgMode, { 'mihon-hud-hidden': !hudVisible }])
+  }, [
+    topHud,
+    stageNode,
+    bottomHud,
+    miniIndicator,
+    settingsDrawer
   ], -2));
 }

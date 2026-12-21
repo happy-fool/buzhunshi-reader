@@ -659,6 +659,194 @@ async fn fetch_comic_image_bytes(
     Ok((bytes, ext, filter_frontend_image_fragment(fragment.as_deref())))
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComicTempCleanResult {
+    pub removed_files: usize,
+    pub freed_bytes: u64,
+}
+
+fn comic_temp_root(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("无法获取数据目录: {e}"))?
+        .join("online_cache")
+        .join("_comic_temp");
+    fs::create_dir_all(&dir).map_err(|e| format!("创建漫画临时缓存目录失败: {e}"))?;
+    Ok(dir)
+}
+
+fn sanitize_book_id(book_id: &str) -> String {
+    let safe_id: String = book_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(64)
+        .collect();
+    if safe_id.is_empty() {
+        "comic".to_string()
+    } else {
+        safe_id
+    }
+}
+
+/// Evict oldest temporary comic image files when total bytes exceed `max_bytes` (LRU by mtime).
+pub(crate) fn enforce_comic_temp_quota_in_dir(temp_root: &Path, max_bytes: u64) -> (usize, u64) {
+    if max_bytes == 0 || !temp_root.is_dir() {
+        return (0, 0);
+    }
+    let mut entries: Vec<(PathBuf, u64, u128)> = Vec::new();
+    let mut total_bytes = 0u64;
+    if let Ok(book_dirs) = fs::read_dir(temp_root) {
+        for bd in book_dirs.flatten() {
+            let p = bd.path();
+            if !p.is_dir() || p.join(".pinned").is_file() {
+                continue;
+            }
+            if let Ok(files) = fs::read_dir(&p) {
+                for f in files.flatten() {
+                    let fp = f.path();
+                    if !fp.is_file() {
+                        continue;
+                    }
+                    let Ok(meta) = f.metadata() else { continue };
+                    let sz = meta.len();
+                    let mtime = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis())
+                        .unwrap_or(0);
+                    total_bytes += sz;
+                    entries.push((fp, sz, mtime));
+                }
+            }
+        }
+    }
+    if total_bytes <= max_bytes {
+        return (0, 0);
+    }
+    // Oldest first
+    entries.sort_by_key(|(_, _, mt)| *mt);
+    let target = max_bytes.saturating_mul(85) / 100;
+    let mut removed = 0usize;
+    let mut freed = 0u64;
+    for (fp, sz, _) in entries {
+        if total_bytes <= target {
+            break;
+        }
+        if fs::remove_file(&fp).is_ok() {
+            total_bytes = total_bytes.saturating_sub(sz);
+            removed += 1;
+            freed += sz;
+        }
+    }
+    (removed, freed)
+}
+
+/// Release temporary un-saved comic images (also sweeps legacy `online_cache/*/imgs/` directories).
+pub(crate) fn release_comic_temp_in_root(
+    online_cache_root: &Path,
+    book_id: Option<&str>,
+    keep_keys: Option<&std::collections::HashSet<String>>,
+) -> ComicTempCleanResult {
+    let mut removed_files = 0usize;
+    let mut freed_bytes = 0u64;
+
+    let clean_dir = |dir: &Path, keep: Option<&std::collections::HashSet<String>>, rm_files: &mut usize, freed: &mut u64| {
+        if !dir.is_dir() || dir.join(".pinned").is_file() {
+            return;
+        }
+        let mut remaining = 0usize;
+        if let Ok(files) = fs::read_dir(dir) {
+            for f in files.flatten() {
+                let fp = f.path();
+                if !fp.is_file() {
+                    continue;
+                }
+                let stem = fp.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                if let Some(kset) = keep {
+                    if kset.contains(stem) {
+                        remaining += 1;
+                        continue;
+                    }
+                }
+                let sz = f.metadata().map(|m| m.len()).unwrap_or(0);
+                if fs::remove_file(&fp).is_ok() {
+                    *rm_files += 1;
+                    *freed += sz;
+                } else {
+                    remaining += 1;
+                }
+            }
+        }
+        if remaining == 0 {
+            let _ = fs::remove_dir(dir);
+        }
+    };
+
+    let temp_root = online_cache_root.join("_comic_temp");
+    if let Some(bid) = book_id {
+        let safe = sanitize_book_id(bid);
+        clean_dir(&temp_root.join(&safe), keep_keys, &mut removed_files, &mut freed_bytes);
+        // Also clean legacy `online_cache/<book_id>/imgs`
+        clean_dir(&online_cache_root.join(&safe).join("imgs"), keep_keys, &mut removed_files, &mut freed_bytes);
+    } else {
+        if let Ok(dirs) = fs::read_dir(&temp_root) {
+            for d in dirs.flatten() {
+                clean_dir(&d.path(), keep_keys, &mut removed_files, &mut freed_bytes);
+            }
+        }
+        // Also sweep legacy `online_cache/*/imgs`
+        if let Ok(dirs) = fs::read_dir(online_cache_root) {
+            for d in dirs.flatten() {
+                let p = d.path();
+                if p.is_dir() && d.file_name() != "_comic_temp" {
+                    clean_dir(&p.join("imgs"), keep_keys, &mut removed_files, &mut freed_bytes);
+                }
+            }
+        }
+    }
+
+    ComicTempCleanResult {
+        removed_files,
+        freed_bytes,
+    }
+}
+
+pub fn cleanup_all_temp_comic_images(app: &AppHandle) -> ComicTempCleanResult {
+    let Ok(root) = app.path().app_data_dir() else {
+        return ComicTempCleanResult { removed_files: 0, freed_bytes: 0 };
+    };
+    release_comic_temp_in_root(&root.join("online_cache"), None, None)
+}
+
+#[tauri::command]
+pub fn comic_release_temp_images(
+    app: AppHandle,
+    book_id: Option<String>,
+    keep_urls: Option<Vec<String>>,
+) -> Result<ComicTempCleanResult, String> {
+    let cache_root = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("无法获取数据目录: {e}"))?
+        .join("online_cache");
+    let keep_keys = keep_urls.map(|urls| {
+        urls.into_iter()
+            .map(|u| {
+                let (clean, _, _) = parse_comic_image_spec(&u);
+                hash_token("img", clean.trim())
+            })
+            .collect::<std::collections::HashSet<String>>()
+    });
+    Ok(release_comic_temp_in_root(
+        &cache_root,
+        book_id.as_deref(),
+        keep_keys.as_ref(),
+    ))
+}
+
 #[tauri::command]
 pub async fn comic_fetch_remote_image(
     app: AppHandle,
@@ -667,6 +855,7 @@ pub async fn comic_fetch_remote_image(
     referer: Option<String>,
     source: Option<LegadoSource>,
     force_refresh: Option<bool>,
+    max_cache_mb: Option<u64>,
 ) -> Result<String, String> {
     let (clean_url, _custom_headers, fragment) = parse_comic_image_spec(&url);
     let trimmed = clean_url.trim();
@@ -676,19 +865,9 @@ pub async fn comic_fetch_remote_image(
     if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
         return Err("无效的漫画图片地址".to_string());
     }
-    let safe_id: String = book_id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .take(64)
-        .collect();
-    let id_folder = if safe_id.is_empty() { "comic".to_string() } else { safe_id };
-    let img_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("无法获取数据目录: {e}"))?
-        .join("online_cache")
-        .join(id_folder)
-        .join("imgs");
+    let id_folder = sanitize_book_id(&book_id);
+    let temp_root = comic_temp_root(&app)?;
+    let img_dir = temp_root.join(&id_folder);
     fs::create_dir_all(&img_dir).map_err(|e| format!("创建漫画图片缓存目录失败: {e}"))?;
 
     let key = hash_token("img", trimmed);
@@ -722,6 +901,11 @@ pub async fn comic_fetch_remote_image(
     let (bytes, ext, _) = fetch_comic_image_bytes(&url, referer.as_deref(), source.as_ref()).await?;
     let out_path = img_dir.join(format!("{key}.{ext}"));
     fs::write(&out_path, &bytes).map_err(|e| format!("缓存漫画图片失败: {e}"))?;
+
+    // Auto-enforce temp comic cache disk quota (default 120 MB) so un-saved comic images never bloat disk
+    let quota_mb = max_cache_mb.unwrap_or(120).clamp(20, 2048);
+    let _ = enforce_comic_temp_quota_in_dir(&temp_root, quota_mb * 1024 * 1024);
+
     let token = register_file_token(&out_path);
     Ok(format_out(token, force_refresh.unwrap_or(false)))
 }
@@ -1148,5 +1332,34 @@ mod media_tests {
     fn comic_fs_name_sanitizes_invalid_chars() {
         assert_eq!(sanitize_comic_fs_name("  第01话: 暴走/测试?*  ", 40), "第01话_ 暴走_测试");
         assert_eq!(sanitize_comic_fs_name("...", 40), "untitled");
+    }
+
+    #[test]
+    fn comic_temp_cache_quota_and_release() {
+        let tmp = std::env::temp_dir().join(format!("buzhunshi_comic_temp_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let temp_book = tmp.join("_comic_temp").join("lg_c1");
+        fs::create_dir_all(&temp_book).unwrap();
+
+        let keep_key = hash_token("img", "https://cdn.example.com/keep.jpg");
+        let drop_key = hash_token("img", "https://cdn.example.com/old.jpg");
+        fs::write(temp_book.join(format!("{keep_key}.jpg")), vec![1u8; 600]).unwrap();
+        fs::write(temp_book.join(format!("{drop_key}.jpg")), vec![2u8; 600]).unwrap();
+
+        // 1. Keep only current chapter key while releasing old chapter images
+        let mut keep = std::collections::HashSet::new();
+        keep.insert(keep_key.clone());
+        let res1 = release_comic_temp_in_root(&tmp, Some("lg_c1"), Some(&keep));
+        assert_eq!(res1.removed_files, 1);
+        assert_eq!(res1.freed_bytes, 600);
+        assert!(temp_book.join(format!("{keep_key}.jpg")).is_file());
+        assert!(!temp_book.join(format!("{drop_key}.jpg")).exists());
+
+        // 2. Full release on exit removes everything unpinned
+        let res2 = release_comic_temp_in_root(&tmp, None, None);
+        assert_eq!(res2.removed_files, 1);
+        assert!(!temp_book.join(format!("{keep_key}.jpg")).exists());
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -548,6 +548,8 @@ pub struct OnlineCacheSummary {
     pub total_books: usize,
     pub total_chapters: usize,
     pub total_bytes: u64,
+    pub comic_temp_files: usize,
+    pub comic_temp_bytes: u64,
     pub cover_files: usize,
     pub cover_bytes: u64,
     pub cache_dir: String,
@@ -605,11 +607,30 @@ pub fn online_cache_summary(app: AppHandle) -> Result<OnlineCacheSummary, String
     let mut books = Vec::new();
     let mut total_chapters = 0usize;
     let mut total_bytes = 0u64;
+    let mut comic_temp_files = 0usize;
+    let mut comic_temp_bytes = 0u64;
+
+    // Count temporary comic image cache under `_comic_temp`
+    let temp_root = cache_root.join("_comic_temp");
+    if let Ok(tdirs) = fs::read_dir(&temp_root) {
+        for td in tdirs.flatten() {
+            if td.path().is_dir() {
+                if let Ok(files) = fs::read_dir(td.path()) {
+                    for f in files.flatten() {
+                        if f.path().is_file() {
+                            comic_temp_files += 1;
+                            comic_temp_bytes += f.metadata().map(|m| m.len()).unwrap_or(0);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     if let Ok(entries) = fs::read_dir(&cache_root) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if !path.is_dir() {
+            if !path.is_dir() || entry.file_name() == "_comic_temp" {
                 continue;
             }
             let book_id = entry.file_name().to_string_lossy().to_string();
@@ -634,7 +655,9 @@ pub fn online_cache_summary(app: AppHandle) -> Result<OnlineCacheSummary, String
                     } else if fname == "imgs" && fpath.is_dir() {
                         if let Ok(img_files) = fs::read_dir(&fpath) {
                             for im in img_files.flatten() {
-                                book_bytes += im.metadata().map(|m| m.len()).unwrap_or(0);
+                                let sz = im.metadata().map(|m| m.len()).unwrap_or(0);
+                                comic_temp_files += 1;
+                                comic_temp_bytes += sz;
                             }
                         }
                     }
@@ -700,6 +723,8 @@ pub fn online_cache_summary(app: AppHandle) -> Result<OnlineCacheSummary, String
         total_books: books.len(),
         total_chapters,
         total_bytes,
+        comic_temp_files,
+        comic_temp_bytes,
         cover_files,
         cover_bytes,
         cache_dir: cache_root.to_string_lossy().to_string(),
@@ -822,6 +847,9 @@ pub fn online_clear_all_cache(
             }
         }
     }
+
+    let temp_clean = crate::media::cleanup_all_temp_comic_images(&app);
+    freed_bytes += temp_clean.freed_bytes;
 
     Ok(CacheCleanResult {
         cleared_books,

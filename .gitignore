@@ -14,6 +14,10 @@
 # Promo video & internal handoff notes
 /promo-video/
 AGY-HANDOFF-*.md
+/交付/3.14.1使用说明.md
+/交付/3.14.2使用说明.md
+/tests/comic-3142.cjs
+/tests/comic-webview-fixtures.cjs
 
 # Node / temporary / OS files
 node_modules/

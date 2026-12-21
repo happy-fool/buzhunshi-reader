@@ -730,6 +730,20 @@ async function onlineClearBookFromManager(bookInfo, removeMeta = false) {
   }
 }
 
+async function onlineReleaseComicTempFromManager() {
+  if (onlineCacheBusy.value) return;
+  onlineCacheBusy.value = true;
+  try {
+    const res = await C('comic_release_temp_images', { bookId: null, keepUrls: null });
+    F(`已释放 ${res?.removedFiles || 0} 张漫画临时图片（释放 ${formatCacheBytes(res?.freedBytes || 0)}）`);
+    await refreshOnlineCacheSummary();
+  } catch (err) {
+    F('释放漫画临时图片失败：' + (err?.message || err));
+  } finally {
+    onlineCacheBusy.value = false;
+  }
+}
+
 async function onlineClearAllFromManager(includeCovers = false) {
   if (onlineCacheBusy.value) return;
   onlineCacheBusy.value = true;
@@ -912,9 +926,14 @@ function renderOnlineCacheModal() {
           : c('div', { class: 'cache-manager-wrap' }, [
               c('div', { class: 'cache-stats-grid' }, [
                 c('div', { class: 'cache-stat-card' }, [
-                  c('span', { class: 'cache-stat-label' }, '在线正文缓存占用'),
+                  c('span', { class: 'cache-stat-label' }, '在线章节文本缓存'),
                   c('strong', { class: 'cache-stat-val' }, formatCacheBytes(info?.totalBytes || 0)),
                   c('span', { class: 'cache-stat-sub' }, `${info?.totalBooks || 0} 本书 · ${info?.totalChapters || 0} 章`)
+                ]),
+                c('div', { class: 'cache-stat-card' }, [
+                  c('span', { class: 'cache-stat-label' }, '漫画临时图片缓存（自动释放）'),
+                  c('strong', { class: 'cache-stat-val' }, formatCacheBytes(info?.comicTempBytes || 0)),
+                  c('span', { class: 'cache-stat-sub' }, `${info?.comicTempFiles || 0} 张未保存图片 · 退出自动清理`)
                 ]),
                 c('div', { class: 'cache-stat-card' }, [
                   c('span', { class: 'cache-stat-label' }, '本地封面缓存占用'),
@@ -922,6 +941,43 @@ function renderOnlineCacheModal() {
                   c('span', { class: 'cache-stat-sub' }, `${info?.coverFiles || 0} 张封面图片`)
                 ])
               ]),
+              typeof mediaGetComicCacheConfig === 'function' ? (() => {
+                const cfg = mediaGetComicCacheConfig();
+                return c('div', { class: 'legado-edit-field', style: 'padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--reader-bg) 55%,var(--panel-bg))' }, [
+                  c('strong', { style: 'font-size:12.5px' }, '漫画临时图片自动释放策略（仅影响未离线下载为 CBZ/文件夹的临时图）'),
+                  c('div', { style: 'display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:12.5px' }, [
+                    c('label', { style: 'display:inline-flex;align-items:center;gap:5px;cursor:pointer' }, [
+                      c('input', {
+                        type: 'checkbox',
+                        checked: cfg.autoReleaseOnChapter,
+                        onChange: e => { mediaSetComicCacheConfig({ autoReleaseOnChapter: e.target.checked }); refreshOnlineCacheSummary(); }
+                      }),
+                      c('span', null, '切话自动释放旧章节图片')
+                    ]),
+                    c('label', { style: 'display:inline-flex;align-items:center;gap:5px;cursor:pointer' }, [
+                      c('input', {
+                        type: 'checkbox',
+                        checked: cfg.autoReleaseOnExit,
+                        onChange: e => { mediaSetComicCacheConfig({ autoReleaseOnExit: e.target.checked }); refreshOnlineCacheSummary(); }
+                      }),
+                      c('span', null, '退出漫画/关闭软件自动释放')
+                    ]),
+                    c('label', { style: 'display:inline-flex;align-items:center;gap:5px' }, [
+                      c('span', null, 'LRU 上限：'),
+                      c('select', {
+                        class: 'legado-group-select',
+                        value: String(cfg.maxTempMb),
+                        onChange: e => { mediaSetComicCacheConfig({ maxTempMb: Number(e.target.value) }); F(`漫画临时缓存上限已设为 ${e.target.value} MB`); }
+                      }, [
+                        c('option', { value: '50' }, '50 MB'),
+                        c('option', { value: '120' }, '120 MB（默认）'),
+                        c('option', { value: '250' }, '250 MB'),
+                        c('option', { value: '500' }, '500 MB')
+                      ])
+                    ])
+                  ])
+                ]);
+              })() : null,
               info?.cacheDir
                 ? c('p', { class: 'cache-dir-path', title: info.cacheDir }, `缓存目录：${info.cacheDir}`)
                 : null,
@@ -929,15 +985,21 @@ function renderOnlineCacheModal() {
                 c('button', {
                   type: 'button',
                   class: 'home-nav-btn primary',
-                  disabled: onlineCacheBusy.value || !(info?.totalChapters),
+                  disabled: onlineCacheBusy.value || !(info?.comicTempFiles),
+                  onClick: onlineReleaseComicTempFromManager
+                }, onlineCacheBusy.value ? '释放中…' : `释放全部漫画临时图 (${formatCacheBytes(info?.comicTempBytes || 0)})`),
+                c('button', {
+                  type: 'button',
+                  class: 'legado-link-btn',
+                  disabled: onlineCacheBusy.value || (!(info?.totalChapters) && !(info?.comicTempFiles)),
                   onClick: () => onlineClearAllFromManager(false)
-                }, onlineCacheBusy.value ? '清理中…' : '一键清理全部正文缓存（保留书架）'),
+                }, '清空全部正文与临时图（保留书架）'),
                 c('button', {
                   type: 'button',
                   class: 'legado-link-btn danger',
-                  disabled: onlineCacheBusy.value || (!(info?.totalChapters) && !(info?.coverFiles)),
+                  disabled: onlineCacheBusy.value || (!(info?.totalChapters) && !(info?.coverFiles) && !(info?.comicTempFiles)),
                   onClick: () => onlineClearAllFromManager(true)
-                }, '清空正文 + 封面缓存'),
+                }, '清空正文 + 临时图 + 封面'),
                 c('button', {
                   type: 'button',
                   class: 'legado-link-btn',

@@ -9,7 +9,7 @@ assets = dist / 'assets'
 assets.mkdir(parents=True, exist_ok=True)
 
 reader_name = '不准时阅读'
-reader_version = 'v3.14.0 漫画引擎与首页体验升级版'
+reader_version = 'v3.15.0 Mihon 漫画阅读与智能缓存版'
 
 s = (root / 'index.js').read_text('utf8')
 
@@ -146,7 +146,7 @@ replace('快捷键：← → 翻章 · Esc 关闭面板', 'Esc 关闭面板')
 replace('onClick:X=>A("theme",U)', 'onClick:X=>s("update",{theme:U,customTheme:null,customThemeId:null,readerBackground:null})')
 replace('"aria-pressed":e.settings.theme===U', '"aria-pressed":!e.settings.customTheme&&e.settings.theme===U')
 replace('{active:e.settings.theme===U}', '{active:!e.settings.customTheme&&e.settings.theme===U}')
-replace('class:ue(["app",`theme-${t.value.theme}`])', 'class:ue(["app",`theme-${t.value.theme}`,{"document-view":documentView.value,"disguise-feishu":documentView.value&&docFormat.value.skin==="feishu","disguise-decoy":disguiseDecoyActive.value,"book-page-mode":bookPageMode.value,"media-reader-active":typeof isMediaReaderBook==="function"&&isMediaReaderBook(s.value)}]),style:readerPaletteStyles()')
+replace('class:ue(["app",`theme-${t.value.theme}`])', 'class:ue(["app",`theme-${t.value.theme}`,{"document-view":documentView.value,"disguise-feishu":documentView.value&&docFormat.value.skin==="feishu","disguise-decoy":disguiseDecoyActive.value,"book-page-mode":bookPageMode.value,"media-reader-active":typeof isMediaReaderBook==="function"&&isMediaReaderBook(s.value),"media-comic-active":typeof mediaIsComicBook==="function"&&mediaIsComicBook(s.value)}]),style:readerPaletteStyles()')
 replace('t.value.pageWidth==="auto"?z.value+"px":t.value.pageWidth+"px"',
         't.value.pageWidth==="auto"?(documentView.value?Math.min(z.value,820):z.value)+"px":t.value.pageWidth+"px"')
 replace('c("input",{type:"range",class:"progress-slider"',
@@ -177,6 +177,7 @@ function('Xo', 'Ji', '''function Xo(event){
     if(typeof legadoDebugModal!=='undefined'&&legadoDebugModal.value){event.preventDefault();legadoDebugModal.value=null;return}
     if(typeof legadoComicDebugModal!=='undefined'&&legadoComicDebugModal.value){event.preventDefault();legadoComicDebugModal.value=null;return}
     if(typeof homeShowcasePickerOpen!=='undefined'&&homeShowcasePickerOpen.value){event.preventDefault();homeShowcasePickerOpen.value=false;return}
+    if(typeof mediaState!=='undefined'&&mediaState.value?.settingsOpen){event.preventDefault();mediaState.value={...mediaState.value,settingsOpen:false};return}
     if(typeof legadoImportPicker!=='undefined'&&legadoImportPicker.value&&!legadoImportPicker.value.committing){event.preventDefault();legadoImportPicker.value=null;return}
     if(typeof legadoEditSource!=='undefined'&&legadoEditSource.value){event.preventDefault();legadoEditSource.value=null;return}
     if(typeof legadoPreview!=='undefined'&&legadoPreview.value){event.preventDefault();legadoPreview.value=null;return}

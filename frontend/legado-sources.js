@@ -574,14 +574,33 @@ async function legadoImportFromPaste() {
   }
 }
 
-async function legadoExportAllSources() {
-  if (!legadoSources.value.length) return;
+async function legadoExportSourcesList(list, label = '书源') {
+  const arr = Array.isArray(list) ? list : [];
+  if (!arr.length) {
+    F('当前没有可导出的书源');
+    return;
+  }
+  const safeLabel = String(label || '书源').replace(/[<>:"/\\|?*]+/g, '_').slice(0, 32);
+  const suggestedName = `不准时阅读-${safeLabel}-${arr.length}源.json`;
   try {
-    const savedPath = await C('legado_export_sources', { sources: legadoSources.value });
-    if (savedPath) F('已导出书源至：' + savedPath);
+    const savedPath = await C('legado_export_sources', { sources: arr, suggestedName });
+    if (savedPath) {
+      legadoManageStatus.value = `已导出 ${arr.length} 个书源至：${savedPath}`;
+      F(`已导出 ${arr.length} 个书源至：${savedPath}`);
+    }
   } catch (err) {
     F('导出失败：' + (err?.message || err));
   }
+}
+
+async function legadoExportAllSources() {
+  return legadoExportSourcesList(legadoSources.value, '全部书源');
+}
+
+async function legadoExportSelectedSources() {
+  const sel = new Set(legadoManageSelected.value);
+  const list = legadoSources.value.filter(s => sel.has(s.bookSourceUrl));
+  return legadoExportSourcesList(list, '选中书源');
 }
 
 async function legadoToggleSource(sourceUrl, enabled) {
@@ -2047,6 +2066,19 @@ function renderLegadoManagerWorkspace() {
       typeof openOnlineCacheModal === 'function'
         ? c('button', { type: 'button', class: 'legado-link-btn', onClick: openOnlineCacheModal }, '缓存清理')
         : null,
+      c('button', {
+        type: 'button',
+        class: 'legado-link-btn primary-tint',
+        disabled: !all.length,
+        title: '将当前书源导出为标准 Legado / 异次元兼容 JSON 文件',
+        onClick: legadoExportAllSources
+      }, `导出全部 (${all.length})`),
+      filtered.length && filtered.length < all.length ? c('button', {
+        type: 'button',
+        class: 'legado-link-btn',
+        title: '仅导出当前筛选/分组视图下的书源',
+        onClick: () => legadoExportSourcesList(filtered, grp || mode || '筛选书源')
+      }, `导出当前筛选 (${filtered.length})`) : null,
       c('button', { type: 'button', class: 'legado-link-btn', disabled: !all.length, onClick: () => legadoSetAllSourcesEnabled(true) }, '全启用'),
       c('button', {
         type: 'button',
@@ -2115,6 +2147,11 @@ function renderLegadoManagerWorkspace() {
         disabled: !legadoManageSelected.value.length,
         onClick: () => legadoBatchSetEnabled(false)
       }, '停用'),
+      c('button', {
+        type: 'button', class: 'legado-link-btn primary-tint',
+        disabled: !legadoManageSelected.value.length,
+        onClick: legadoExportSelectedSources
+      }, `导出选中${legadoManageSelected.value.length ? ' (' + legadoManageSelected.value.length + ')' : ''}`),
       legadoManageDeleteConfirm.value && legadoManageSelected.value.length
         ? c('span', { class: 'legado-delete-confirm-group' }, [
             c('button', {
@@ -2307,7 +2344,24 @@ function renderLegadoRuleInspectModal() {
     c('div', { class: 'legado-modal', role: 'dialog', 'aria-label': '查看书源规则' }, [
       c('header', { class: 'legado-modal-head' }, [
         c('h3', null, `书源规则详情 · ${src.bookSourceName}`),
-        c('button', { type: 'button', class: 'legado-modal-close', 'aria-label': '关闭', onClick: () => { legadoInspectSource.value = null; } }, '×')
+        c('div', { style: 'display:flex;align-items:center;gap:6px' }, [
+          c('button', {
+            type: 'button',
+            class: 'legado-link-btn primary-tint',
+            onClick: () => legadoExportSourcesList([src], src.bookSourceName || '单源')
+          }, '导出单源 JSON'),
+          c('button', {
+            type: 'button',
+            class: 'legado-link-btn',
+            onClick: async () => {
+              try {
+                await navigator.clipboard.writeText(JSON.stringify([src], null, 2));
+                F('已复制单源 JSON 到剪贴板');
+              } catch {}
+            }
+          }, '复制 JSON'),
+          c('button', { type: 'button', class: 'legado-modal-close', 'aria-label': '关闭', onClick: () => { legadoInspectSource.value = null; } }, '×')
+        ])
       ]),
       c('div', { class: 'legado-modal-body' }, [
         c('pre', { class: 'legado-rule-json' }, JSON.stringify(src, null, 2))
