@@ -94,7 +94,7 @@ function cycleZhConvertMode() {
 }
 
 function renderZhConvertButton() {
-  if (!s.value) return ce('', true);
+  if (!s.value || (typeof isMediaReaderBook === 'function' && isMediaReaderBook(s.value))) return ce('', true);
   const mode = zhConvertMode.value;
   const text = mode === 's2t' ? '繁' : (mode === 't2s' ? '简' : '简繁');
   const title = mode === 's2t'

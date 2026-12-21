@@ -9,7 +9,7 @@ assets = dist / 'assets'
 assets.mkdir(parents=True, exist_ok=True)
 
 reader_name = '不准时阅读'
-reader_version = 'v3.13.2 图源兼容与一键更新版'
+reader_version = 'v3.13.3 图源与漫画体验优化版'
 
 s = (root / 'index.js').read_text('utf8')
 
@@ -146,7 +146,7 @@ replace('快捷键：← → 翻章 · Esc 关闭面板', 'Esc 关闭面板')
 replace('onClick:X=>A("theme",U)', 'onClick:X=>s("update",{theme:U,customTheme:null,customThemeId:null,readerBackground:null})')
 replace('"aria-pressed":e.settings.theme===U', '"aria-pressed":!e.settings.customTheme&&e.settings.theme===U')
 replace('{active:e.settings.theme===U}', '{active:!e.settings.customTheme&&e.settings.theme===U}')
-replace('class:ue(["app",`theme-${t.value.theme}`])', 'class:ue(["app",`theme-${t.value.theme}`,{"document-view":documentView.value,"disguise-feishu":documentView.value&&docFormat.value.skin==="feishu","disguise-decoy":disguiseDecoyActive.value,"book-page-mode":bookPageMode.value}]),style:readerPaletteStyles()')
+replace('class:ue(["app",`theme-${t.value.theme}`])', 'class:ue(["app",`theme-${t.value.theme}`,{"document-view":documentView.value,"disguise-feishu":documentView.value&&docFormat.value.skin==="feishu","disguise-decoy":disguiseDecoyActive.value,"book-page-mode":bookPageMode.value,"media-reader-active":typeof isMediaReaderBook==="function"&&isMediaReaderBook(s.value)}]),style:readerPaletteStyles()')
 replace('t.value.pageWidth==="auto"?z.value+"px":t.value.pageWidth+"px"',
         't.value.pageWidth==="auto"?(documentView.value?Math.min(z.value,820):z.value)+"px":t.value.pageWidth+"px"')
 replace('c("input",{type:"range",class:"progress-slider"',

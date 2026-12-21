@@ -241,3 +241,26 @@
   gap: 14px;
   margin-top: 24px;
 }
+
+
+/* ==========================================================================
+   Clean Comic & PDF Toolbar (Hide text-only controls & prevent overlap)
+   ========================================================================== */
+.app.media-reader-active .toolbar [data-suite-id="编码"],
+.app.media-reader-active .toolbar [data-suite-id="自动滚动"],
+.app.media-reader-active .toolbar [data-suite-id="滚动速度"],
+.app.media-reader-active .toolbar [data-suite-id="书签与标注"],
+.app.media-reader-active .toolbar [data-suite-id="翻页优化"],
+.app.media-reader-active .toolbar [data-suite-id="文本处理"],
+.app.media-reader-active .toolbar [data-suite-id="点击功能"],
+.app.media-reader-active .toolbar [data-suite-id="连续滚动"],
+.app.media-reader-active .toolbar [data-suite-id="点击区域设置"],
+.app.media-reader-active .toolbar [data-suite-id="书页模式"],
+.app.media-reader-active .toolbar [data-suite-id="文档视图"],
+.app.media-reader-active .toolbar [data-suite-id="原生电子书"],
+.app.media-reader-active .toolbar .zh-convert-btn {
+  display: none !important;
+}
+.app.media-reader-active .chapter-progress [aria-label="切换进度范围"] {
+  display: none !important;
+}

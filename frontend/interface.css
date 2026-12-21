@@ -5,6 +5,25 @@
   gap: 8px;
 }
 .toolbar .toolbar-left, .main-body .content-area { min-width: 0 }
+.toolbar .toolbar-left { flex: 1 1 auto; overflow: hidden; display: flex; align-items: center; gap: 6px; }
+.toolbar .toolbar-left .book-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar .online-source-pill {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(240px, 38vw);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.toolbar .online-source-pill > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolbar .online-source-pill .online-cache-badge { flex-shrink: 0; }
 .toolbar .toolbar-right { flex: 0 0 auto; gap: 3px }
 .toolbar .book-title { color: var(--tb-text); font-size: 14px }
 .toolbar .icon-btn:focus-visible, .main-body :is(.nav-btn,.v10-fold):focus-visible,

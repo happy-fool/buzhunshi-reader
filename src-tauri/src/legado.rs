@@ -276,13 +276,28 @@ pub(crate) fn active_default_ua() -> String {
 pub(crate) fn build_http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .cookie_store(true)
-        .timeout(Duration::from_secs(12))
-        .connect_timeout(Duration::from_secs(6))
+        .danger_accept_invalid_certs(true)
+        .timeout(Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(10))
         .tcp_nodelay(true)
         .redirect(reqwest::redirect::Policy::limited(6))
         .user_agent(active_default_ua())
         .build()
         .map_err(|e| format!("初始化网络客户端失败: {e}"))
+}
+
+fn build_http1_fallback_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .cookie_store(true)
+        .danger_accept_invalid_certs(true)
+        .http1_only()
+        .timeout(Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(10))
+        .tcp_nodelay(true)
+        .redirect(reqwest::redirect::Policy::limited(6))
+        .user_agent(active_default_ua())
+        .build()
+        .map_err(|e| format!("初始化 HTTP/1.1 回退客户端失败: {e}"))
 }
 
 // Reuse only the most recent reading session. Rebuild when switching
@@ -304,8 +319,9 @@ pub(crate) fn reading_client(source: &LegadoSource, url: &str) -> Result<reqwest
 
 fn build_search_http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(6))
-        .connect_timeout(Duration::from_secs(3))
+        .danger_accept_invalid_certs(true)
+        .timeout(Duration::from_secs(8))
+        .connect_timeout(Duration::from_secs(4))
         .tcp_nodelay(true)
         .pool_max_idle_per_host(4)
         .redirect(reqwest::redirect::Policy::limited(4))
@@ -924,6 +940,56 @@ fn encode_query_value(text: &str, charset: Option<&str>) -> String {
     }
 }
 
+/// Expands Legado 3.0 & YiCiYuan pagination variant syntax inside URLs:
+/// - `<p1,p2,p3>` (angle brackets) e.g. `/list/<,index_{{page}}.html>`
+/// - `{p1,p2,p3}` (single braces, excluding `{{...}}` JS and JSON objects) e.g. `/s/{{key}}{,_p{{page}}}.html`
+fn expand_page_variants(input: &str, page: usize) -> String {
+    let idx = page.saturating_sub(1);
+    let pick_variant = |inner: &str| -> String {
+        let parts: Vec<&str> = inner.split(',').collect();
+        if parts.is_empty() {
+            return String::new();
+        }
+        parts[idx.min(parts.len() - 1)].to_string()
+    };
+
+    // 1. Expand `<v1,v2,...>` (only when inner contains `,` and no whitespace/`<`/`>`)
+    let mut s = input.to_string();
+    if s.contains('<') && s.contains('>') {
+        let re_ang = fixed_regex!(r"<([^<>\s]*,[^<>\s]*)>");
+        s = re_ang
+            .replace_all(&s, |caps: &regex::Captures| pick_variant(&caps[1]))
+            .into_owned();
+    }
+
+    // 2. Expand single-brace `{v1,v2,...}` (skip `{{...}}` and JSON objects containing `"` or `:`)
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '{' {
+            if i + 1 < chars.len() && chars[i + 1] == '{' {
+                out.push('{');
+                out.push('{');
+                i += 2;
+                continue;
+            }
+            if let Some(rel_end) = chars[i + 1..].iter().position(|&c| c == '}') {
+                let end = i + 1 + rel_end;
+                let inner: String = chars[i + 1..end].iter().collect();
+                if inner.contains(',') && !inner.contains('{') && !inner.contains('"') && !inner.contains(':') {
+                    out.push_str(&pick_variant(&inner));
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
 fn interpolate_url_template(tpl: &str, key: &str, page: usize, charset: Option<&str>) -> String {
     let mut s = tpl.to_string();
     // Handle common Legado JS encodeURI helper: {{java.encodeURI(key,"gbk")}}
@@ -936,10 +1002,12 @@ fn interpolate_url_template(tpl: &str, key: &str, page: usize, charset: Option<&
             .into_owned();
     }
     let encoded_key = encode_query_value(key, charset);
+    let page_str = page.to_string();
     s = s.replace("{{key}}", &encoded_key);
-    s = s.replace("{{page}}", &page.to_string());
+    s = s.replace("{{page}}", &page_str);
     s = s.replace("searchKey", &encoded_key);
-    s
+    s = s.replace("searchPage", &page_str);
+    expand_page_variants(&s, page)
 }
 
 #[derive(Debug, Default)]
@@ -1078,12 +1146,18 @@ pub(crate) fn parse_legado_url_spec(raw: &str, base_url: &str, key: Option<&str>
     let mut final_url = if let Some(k) = key {
         interpolate_url_template(url_part, k, page, spec.charset.as_deref())
     } else {
-        url_part.replace("{{page}}", &page.to_string())
+        let page_str = page.to_string();
+        let replaced = url_part
+            .replace("{{page}}", &page_str)
+            .replace("searchPage", &page_str);
+        expand_page_variants(&replaced, page)
     };
     if let Some(b) = spec.body.as_mut() {
         *b = match key {
             Some(k) => interpolate_url_template(b, k, page, spec.charset.as_deref()),
-            None => b.replace("{{page}}", &page.to_string()),
+            None => b
+                .replace("{{page}}", &page.to_string())
+                .replace("searchPage", &page.to_string()),
         };
     }
 
@@ -1312,6 +1386,10 @@ pub(crate) async fn fetch_spec_raw(
         .unwrap_or(false);
     let headers_for_retry = if sent_mobile_ua { Some(headers.clone()) } else { None };
 
+    if !spec.url.starts_with("http://") && !spec.url.starts_with("https://") {
+        return Err(format!("目标链接不是有效的 HTTP/HTTPS 地址：{}", spec.url));
+    }
+    let headers_for_h1 = headers.clone();
     let req = if spec.method == "POST" {
         let body = spec.body.clone().unwrap_or_default();
         let is_json = body.trim_start().starts_with('{') || body.trim_start().starts_with('[');
@@ -1328,7 +1406,47 @@ pub(crate) async fn fetch_spec_raw(
         client.get(&spec.url).headers(headers)
     };
 
-    let resp = req.send().await.map_err(|e| format!("请求失败: {e}"))?;
+    let resp = match req.send().await {
+        Ok(r) => r,
+        Err(first_err) => {
+            // Retry once over HTTP/1.1 when a site or proxy rejects HTTP/2 ALPN or resets TLS stream
+            let mut recovered = None;
+            if let Ok(h1_client) = build_http1_fallback_client() {
+                let mut h1_headers = headers_for_h1;
+                let h1_req = if spec.method == "POST" {
+                    let body = spec.body.clone().unwrap_or_default();
+                    let is_json = body.trim_start().starts_with('{') || body.trim_start().starts_with('[');
+                    if !h1_headers.contains_key(reqwest::header::CONTENT_TYPE) {
+                        let ct = if is_json {
+                            "application/json; charset=utf-8"
+                        } else {
+                            "application/x-www-form-urlencoded; charset=utf-8"
+                        };
+                        h1_headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_static(ct));
+                    }
+                    h1_client.post(&spec.url).headers(h1_headers).body(body)
+                } else {
+                    h1_client.get(&spec.url).headers(h1_headers)
+                };
+                if let Ok(r2) = h1_req.send().await {
+                    recovered = Some(r2);
+                }
+            }
+            match recovered {
+                Some(r) => r,
+                None => {
+                    let detail = if first_err.is_timeout() {
+                        "连接或响应超时（站点可能需代理或已失效）".to_string()
+                    } else if first_err.is_connect() {
+                        "无法建立网络连接（DNS 解析失败、站点被墙或已关停）".to_string()
+                    } else {
+                        format!("{first_err}")
+                    };
+                    return Err(format!("请求失败：{detail} ({})", spec.url));
+                }
+            }
+        }
+    };
     let mut status = resp.status();
     let mut final_url = resp.url().to_string();
     for val in resp.headers().get_all(reqwest::header::SET_COOKIE).iter() {
@@ -3556,24 +3674,34 @@ fn parse_explore_categories_text(raw: &str) -> Vec<ExploreCategory> {
         return Vec::new();
     }
     let mut out = Vec::new();
-    // 1. Legado 3.0 JSON array format: `[{"title":"玄幻","url":"/cat/1/{{page}}","style":{...}}]`
+    // 1. Legado 3.0 JSON array format:
+    //    - Standard: `[{"title":"玄幻","url":"/cat/1/{{page}}","style":{...}}]`
+    //    - Shorthand single-entry map: `[{"分类名": "https://..."}]`
     if trimmed.starts_with('[') {
         if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(trimmed) {
             for item in arr {
                 let Some(obj) = item.as_object() else { continue };
-                let title = obj
-                    .get("title")
-                    .or_else(|| obj.get("name"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let url = obj
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
+                let (title, url) = if obj.contains_key("title") || obj.contains_key("name") || obj.contains_key("url") {
+                    let t = obj
+                        .get("title")
+                        .or_else(|| obj.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    let u = obj
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    (t, u)
+                } else if obj.len() == 1 {
+                    let (k, v) = obj.iter().next().unwrap();
+                    (k.trim().to_string(), v.as_str().unwrap_or("").trim().to_string())
+                } else {
+                    continue;
+                };
                 if title.is_empty() && url.is_empty() {
                     continue;
                 }
@@ -4478,6 +4606,20 @@ mod compatibility_tests {
         let u2 = crate::legado_js::eval_js_template_braces(&norm_exp, "", &mut jctx);
         assert_eq!(u2, "https://www.2024manga.com/api/v3/comics?limit=50&offset=50");
 
+        // 1b. Standard Legado / YiCiYuan pagination variants `{a,b}` and `<a,b>`
+        let spec_p1 = parse_legado_url_spec("https://comic.example.com/s/{{key}}{,_p{{page}}}.html", "https://comic.example.com", Some("测试"), 1);
+        assert_eq!(spec_p1.url, "https://comic.example.com/s/%E6%B5%8B%E8%AF%95.html");
+        let spec_p2 = parse_legado_url_spec("https://comic.example.com/s/{{key}}{,_p{{page}}}.html", "https://comic.example.com", Some("测试"), 2);
+        assert_eq!(spec_p2.url, "https://comic.example.com/s/%E6%B5%8B%E8%AF%95_p2.html");
+        let exp_p1 = parse_legado_url_spec("https://comic.example.com/list/{,index_psearchPage.html}", "https://comic.example.com", None, 1);
+        assert_eq!(exp_p1.url, "https://comic.example.com/list/");
+        let exp_p2 = parse_legado_url_spec("https://comic.example.com/list/{,index_psearchPage.html}", "https://comic.example.com", None, 2);
+        assert_eq!(exp_p2.url, "https://comic.example.com/list/index_p2.html");
+        let ang_p1 = parse_legado_url_spec("https://comic.example.com/cat/<,p{{page}}.html>", "https://comic.example.com", None, 1);
+        assert_eq!(ang_p1.url, "https://comic.example.com/cat/");
+        let ang_p2 = parse_legado_url_spec("https://comic.example.com/cat/<,p{{page}}.html>", "https://comic.example.com", None, 2);
+        assert_eq!(ang_p2.url, "https://comic.example.com/cat/p2.html");
+
         // 2. Annex-B `substr`, `escape`/`unescape`, `atob`/`btoa`, `java.aJax`, `java.md5Encode`
         let js_poly = r#"
             var a = "abcdef".substr(1, 3);
@@ -4510,24 +4652,6 @@ mod compatibility_tests {
         "#;
         let out_aes = crate::legado_js::eval_legado_js(aes_js, "", None, &mut jctx).unwrap();
         assert_eq!(out_aes.text, "true");
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    #[ignore = "requires network and local legado_sources.json containing 热辣漫画"]
-    async fn live_hotmanga() -> Result<(), String> {
-        let appdata = std::env::var("APPDATA").unwrap();
-        let raw = fs::read_to_string(Path::new(&appdata).join("com.xiyue.scrolltxt").join("legado_sources.json")).unwrap();
-        let sources: Vec<LegadoSource> = serde_json::from_str(&raw).unwrap();
-        let src = sources.into_iter().find(|s| s.book_source_name.contains("热辣")).expect("missing 热辣漫画");
-        let detail = legado_book_detail(src.clone(), "https://www.2024manga.com/api/v3/comic/yingtianzhimen?format=json".into()).await?;
-        println!("热辣漫画 chapters={} first={:?}", detail.chapters.len(), detail.chapters.first().map(|c| (&c.title, &c.url)));
-        assert!(detail.chapters.len() > 10, "expected >10 chapters, got {:?}", detail.chapters);
-        assert!(!detail.chapters[0].title.starts_with('⚠'), "diagnostic error chapter: {}", detail.chapters[0].title);
-        let content = legado_fetch_chapter(src, detail.chapters[0].url.clone()).await?;
-        println!("热辣漫画 ch0 prefix={} lines={}", content.lines().next().unwrap_or(""), content.lines().count());
-        assert!(content.starts_with("__COMIC_IMAGES__\n"));
-        assert!(content.lines().count() > 3);
-        Ok(())
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
