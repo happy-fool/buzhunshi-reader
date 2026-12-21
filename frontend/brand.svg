@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="book-cover" x2="0" y2="1">
+      <stop stop-color="#ee801f"/>
+      <stop offset="1" stop-color="#bb450e"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#book-cover)"/>
+  <path d="M13 19c8-2 14 0 18 4v25c-5-4-11-5-18-3z" fill="#fff5df"/>
+  <path d="M51 19c-8-2-14 0-18 4v25c5-4 11-5 18-3z" fill="#fff5df"/>
+  <path d="M39 18c2-1 5-1.4 7-1.3v16l-3.5-2.3-3.5 3z" fill="#a93612"/>
+</svg>

@@ -1,0 +1,157 @@
+.reader-container:has(.reader-content), .palette-preview-page {
+  background-image: linear-gradient(var(--reader-wash,transparent),var(--reader-wash,transparent)), var(--reader-image,none);
+  background-size: 100% 100%, var(--reader-fit,cover);
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.reader-image-settings, .sidebar-tab-settings {
+  margin: 12px 0; padding: 13px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--rail);
+}
+.reader-image-settings legend, .sidebar-tab-settings legend { padding: 0 5px; font-weight: 650 }
+.reader-image-controls {
+  display: grid; grid-template-columns: minmax(175px,1.4fr) minmax(105px,.9fr) minmax(108px,1fr) auto;
+  align-items: end; gap: 10px;
+}
+.reader-image-controls label { min-width: 0; display: flex; gap: 5px; flex-direction: column; font-size: 12px }
+.reader-image-controls input { width: 100%; min-width: 0; margin: 0 }
+.reader-image-controls input[type=file]::file-selector-button { padding: 5px; cursor: pointer }
+.reader-image-controls select { background: var(--panel-bg); width: 100% }
+.reader-image-controls output, [data-image-status] { margin: 4px 0 0; color: var(--subtle-text); font-size: 12px }
+[data-image-status] { overflow-wrap: anywhere }
+.theme-library { margin-top: 16px; padding: 14px; border: 1px solid var(--border); background: var(--rail); border-radius: 10px }
+.theme-library h3 { margin: 0 0 12px; font-size: 14px }
+.theme-library-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.theme-library-status:empty { display: none }
+
+.toolbar-drag-handle {
+  width: 28px; height: 30px; display: grid; place-items: center;
+  color: var(--panel-sub); font-size: 20px; user-select: none; cursor: grab;
+}
+.toolbar-drag-handle:active { cursor: grabbing }
+.toolbar-order-list .suite-toolbar-row { position: relative; padding-inline: 4px }
+.toolbar-order-list .suite-toolbar-row.dragging { opacity: .4 }
+.toolbar-order-list [data-drop-edge] { background: var(--hover-bg) }
+.toolbar-order-list [data-drop-edge]::before {
+  content: ''; position: absolute; inset: -1px 0 auto; height: 2px;
+  border-radius: 3px; background: var(--reader-accent); pointer-events: none;
+}
+.toolbar-order-list [data-drop-edge=after]::before { inset: auto 0 -1px }
+.sidebar-tab-settings label { display: inline-flex; align-items: center; gap: 6px; margin-right: 17px }
+.sidebar-tab-settings [role=status] { margin: 5px 0 0; font-size: 12px }
+.sidebar-tab-settings [role=status]:empty { display: none }
+.sidebar .sidebar-tabs .tab { min-width: 0; white-space: nowrap; padding-inline: 5px }
+.sidebar .sidebar-bookmarks { padding: 10px 8px; box-sizing: border-box }
+.sidebar-bookmark-add, .sidebar-bookmark-list button {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: 9px 10px; text-align: left;
+  color: var(--panel-text); border: 1px solid var(--border); background: var(--btn-bg);
+  border-radius: 7px; cursor: pointer;
+}
+.sidebar-bookmark-add:disabled { opacity: .45; cursor: default }
+.sidebar-bookmark-list { list-style: none; padding: 0; margin: 9px 0 0; display: grid; gap: 5px }
+.sidebar-bookmark-list button { background: transparent; border-color: transparent }
+.sidebar-bookmark-list button:hover { background: var(--hover-bg) }
+.sidebar-bookmark-list button :is(strong,span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sidebar-bookmark-list button span, .sidebar-bookmark-empty { color: var(--panel-sub); font-size: 12px; margin: 4px 0 }
+.sidebar-bookmark-empty { padding: 8px 4px }
+
+.reader-container .reader-home {
+  --home-line: color-mix(in srgb,var(--panel-text) 13%,var(--panel-bg));
+  --home-soft: color-mix(in srgb,var(--reader-accent) 8%,var(--panel-bg));
+  --home-action: color-mix(in srgb,var(--panel-text) 90%,var(--reader-accent));
+  display: block; min-height: 100%; overflow: visible; text-align: left;
+  padding: clamp(24px,6vh,65px) clamp(14px,5vw,56px) 38px; color: var(--panel-text);
+  font-family: "Segoe UI","Microsoft YaHei UI",sans-serif;
+}
+.home-shell { max-width: 1050px; margin: auto }
+.home-hero {
+  display: grid; grid-template-columns: minmax(0,1.06fr) minmax(0,1fr); align-items: stretch;
+  gap: clamp(14px,3vw,30px);
+}
+.home-intro, .home-resume {
+  border-radius: 17px; border: 1px solid var(--home-line);
+  padding: clamp(20px,3.4vw,36px); background: var(--panel-bg);
+}
+.home-intro {
+  background: radial-gradient(ellipse at 100% 0,var(--home-soft),transparent 78%),var(--panel-bg);
+}
+.home-hero-empty .home-intro { grid-column: 1 / -1; padding-block: clamp(34px,8vh,86px) }
+.home-brand { width: 52px; height: 52px; display: block; margin-bottom: 14px }
+.reader-home .home-intro h1 { margin: 0; color: inherit; font-size: clamp(26px,5vw,42px); letter-spacing: .02em; line-height: 1.15 }
+.home-intro p, .home-resume p { margin: 9px 0 17px; color: var(--panel-sub); font-size: 13px }
+.reader-home button { font: inherit; cursor: pointer }
+.home-primary, .home-secondary {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 6px 12px;
+  border: 1px solid transparent; border-radius: 7px; font-size: 13px !important; font-weight: 650 !important;
+}
+.home-primary { color: var(--panel-bg); background: var(--home-action) }
+.home-primary svg { width: 16px; height: 16px }
+.home-secondary { color: var(--panel-text); background: var(--home-soft); border-color: var(--home-line) }
+.home-resume { display: flex; align-items: center; min-width: 0; gap: clamp(12px,2vw,22px) }
+.home-cover {
+  display: grid; place-items: center; flex: 0 0 auto; width: 41px; aspect-ratio: 4 / 5;
+  border-radius: 4px 8px 8px 4px; box-shadow: inset 3px 0 #2222; font-size: 12px; font-weight: 700;
+}
+.home-resume > .home-cover { width: clamp(62px,10vw,108px); font-size: clamp(16px,2.5vw,25px) }
+.home-resume-copy { min-width: 0 }
+.home-caption { color: var(--panel-sub); font-size: 12px }
+.home-resume h2 { margin: 6px 0 0; font-size: clamp(16px,3vw,23px); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.home-progress { display: flex; gap: 6px; align-items: center; margin: -6px 0 14px; font-size: 11px }
+.home-progress progress { max-width: 108px; height: 9px; accent-color: var(--reader-accent) }
+.home-recents { margin-top: 27px }
+.home-recents-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 11px }
+.home-recents-header h2 { margin: 0 auto 0 0; font-size: 18px }
+.home-search, .home-view, .home-clear {
+  border: 1px solid var(--home-line); background: var(--panel-bg); color: inherit; border-radius: 7px;
+}
+.home-search { min-width: 0; max-width: 160px; padding: 7px 9px; font: inherit; font-size: 13px }
+.home-view { display: flex; gap: 2px; padding: 2px }
+.home-view button, .home-clear { font-size: 12px !important; padding: 5px 8px }
+.home-view button { border: 0; border-radius: 5px; color: inherit; background: transparent }
+.home-view button[aria-pressed=true] { background: var(--home-soft); font-weight: 650 }
+.home-books { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px }
+.home-grid { grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)) }
+.home-book {
+  display: flex; align-items: center; min-width: 0; padding-right: 8px; overflow: hidden;
+  border-radius: 9px; border: 1px solid var(--home-line); background: var(--panel-bg);
+}
+.home-book-open {
+  flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; padding: 8px 10px;
+  border: 0; background: none; color: inherit; text-align: left;
+}
+.home-book-detail { display: grid; min-width: 0; gap: 4px }
+.home-book-detail :is(strong,span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.home-book-detail strong { font-size: 13px }
+.home-book-detail span, .home-empty { font-size: 12px; color: var(--panel-sub) }
+.home-remove { color: var(--panel-sub); border: 0; background: transparent; min-width: 28px; padding: 4px; border-radius: 6px }
+.home-remove:hover, .home-clear:hover, .home-book:hover { background: var(--home-soft) }
+.reader-home :is(button,input):focus-visible, .sidebar-bookmarks button:focus-visible { outline: 2px solid var(--reader-accent); outline-offset: -2px }
+@keyframes reader-enter {
+  from { opacity: 0; translate: 0 5px }
+  to { opacity: 1; translate: 0 }
+}
+@keyframes sidebar-enter {
+  from { opacity: .5; transform: translateX(-10px) }
+  to { opacity: 1; transform: translateX(0) }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-hero, .home-recents, .sidebar-bookmarks, .drop-box { animation: reader-enter 185ms cubic-bezier(.2,.7,.3,1) both }
+  .home-recents { animation-delay: 35ms }
+  .main-body .sidebar { animation: sidebar-enter 145ms cubic-bezier(.2,.7,.3,1) both }
+  .reader-home button, .home-book, .sidebar-bookmarks button, .toolbar-order-list .suite-toolbar-row {
+    transition: background-color 130ms ease,opacity 130ms ease,box-shadow 130ms ease;
+  }
+  .home-primary:active, .home-secondary:active { transform: translateY(1px) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .main-body .toolbar, .main-body .sidebar *, .settings-panel * { transition-duration: 0s !important }
+}
+@media (max-width: 760px) {
+  .reader-image-controls { grid-template-columns: minmax(0,1fr) minmax(0,1fr) }
+}
+@media (max-width: 580px) {
+  .home-hero { grid-template-columns: minmax(0,1fr) }
+  .home-intro, .home-resume { padding: 17px }
+  .home-hero-empty .home-intro { padding-block: 32px }
+  .theme-library-fields { grid-template-columns: minmax(0,1fr) }
+}

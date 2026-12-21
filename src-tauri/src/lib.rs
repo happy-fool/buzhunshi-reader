@@ -1,0 +1,212 @@
+mod book_io;
+mod bookshelf;
+mod legado;
+mod legado_js;
+mod media;
+mod render;
+mod updater;
+mod js_library;
+
+use std::path::Path;
+use std::sync::Mutex;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, Window};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+struct PendingOpenFile(Mutex<Option<String>>);
+struct ActiveBossShortcut(Mutex<Option<Shortcut>>);
+
+fn restore_main_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+fn toggle_main_window_tray(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        if win.is_visible().unwrap_or(true) {
+            let _ = win.hide();
+        } else {
+            restore_main_window(app);
+        }
+    }
+}
+
+#[tauri::command]
+fn reveal_main_window(window: Window) {
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+#[tauri::command]
+fn hide_to_tray(window: Window) -> bool {
+    window.hide().is_ok()
+}
+
+#[tauri::command]
+fn take_pending_open_file(state: State<'_, PendingOpenFile>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut guard| guard.take())
+}
+
+#[tauri::command]
+fn set_boss_key(
+    app: AppHandle,
+    state: State<'_, ActiveBossShortcut>,
+    shortcut: Option<String>,
+) -> bool {
+    let gs = app.global_shortcut();
+    if let Ok(mut guard) = state.0.lock() {
+        if let Some(old) = guard.take() {
+            let _ = gs.unregister(old);
+        }
+        let Some(raw) = shortcut else {
+            return true;
+        };
+        let cleaned = raw.trim();
+        if cleaned.is_empty() || cleaned.eq_ignore_ascii_case("off") {
+            return true;
+        }
+        let parsed: Shortcut = match cleaned.parse() {
+            Ok(s) => s,
+            Err(_) => return false,
+        };
+        if gs
+            .on_shortcut(parsed, |app_handle, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    toggle_main_window_tray(app_handle);
+                }
+            })
+            .is_ok()
+        {
+            *guard = Some(parsed);
+            return true;
+        }
+    }
+    false
+}
+
+fn extract_cli_book_path(args: &[String]) -> Option<String> {
+    args.iter()
+        .skip(1)
+        .find(|arg| !arg.starts_with('-') && Path::new(arg).is_file())
+        .cloned()
+}
+
+pub fn run() {
+    let initial_file = extract_cli_book_path(&std::env::args().collect::<Vec<_>>());
+
+    tauri::Builder::default()
+        .manage(PendingOpenFile(Mutex::new(initial_file)))
+        .manage(ActiveBossShortcut(Mutex::new(None)))
+        .manage(legado::LegadoDownloadCancel::default())
+        .manage(legado::LegadoSearchCancel::default())
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            restore_main_window(app);
+            if let Some(path) = extract_cli_book_path(&args) {
+                let _ = app.emit("open-file-path", path);
+            }
+        }))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .register_uri_scheme_protocol("bmedia", media::handle_bmedia_protocol)
+        .setup(|app| {
+            let _ = render::APP.set(app.handle().clone());
+            let show_item = MenuItem::with_id(app, "tray-show", "显示主窗口", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let quit_item = MenuItem::with_id(app, "tray-quit", "退出不准时阅读", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &sep, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("xiyue-tray")
+                .tooltip("不准时阅读")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "tray-show" => restore_main_window(app),
+                    "tray-quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        restore_main_window(tray.app_handle());
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(icon);
+            }
+            tray_builder.build(app)?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            reveal_main_window,
+            hide_to_tray,
+            set_boss_key,
+            take_pending_open_file,
+            book_io::stat_file,
+            book_io::read_file_range,
+            book_io::pick_ebook_path,
+            book_io::open_book,
+            book_io::read_book,
+            book_io::read_book_encoded,
+            book_io::preview_encoding,
+            book_io::list_system_fonts,
+            legado::legado_load_sources,
+            legado::legado_save_sources,
+            legado::legado_import_from_file,
+            legado::legado_import_from_url,
+            legado::legado_import_from_text,
+            legado::legado_preview_import_from_file,
+            legado::legado_preview_import_from_url,
+            legado::legado_preview_import_from_text,
+            legado::legado_commit_import_sources,
+            legado::legado_export_sources,
+            legado::legado_test_source,
+            legado::legado_debug_source,
+            legado::legado_open_login_window,
+            legado::legado_sync_login_cookies,
+            legado::legado_set_source_cookie,
+            legado::legado_get_source_cookie,
+            legado::legado_pick_source_file,
+            legado::legado_fetch_url_text,
+            legado::legado_pick_save_dir,
+            legado::legado_search,
+            legado::legado_cancel_search,
+            legado::legado_explore_categories,
+            legado::legado_explore_fetch,
+            legado::legado_book_detail,
+            legado::legado_fetch_chapter,
+            legado::legado_download_book,
+            legado::legado_cancel_download,
+            bookshelf::bookshelf_load_meta,
+            bookshelf::bookshelf_save_meta,
+            bookshelf::book_read_cover,
+            bookshelf::book_fetch_remote_cover,
+            bookshelf::book_pick_cover,
+            bookshelf::book_extract_epub_cover,
+            bookshelf::online_save_book_meta,
+            bookshelf::online_load_book_meta,
+            bookshelf::online_cached_indices,
+            bookshelf::online_fetch_and_cache_chapter,
+            bookshelf::online_clear_chapter_cache,
+            bookshelf::online_clear_single_chapter,
+            bookshelf::online_cache_summary,
+            bookshelf::online_clear_book_cache,
+            bookshelf::online_clear_all_cache,
+            media::media_open_pdf,
+            media::media_open_comic_archive,
+            media::comic_fetch_remote_image,
+            updater::updater_get_version,
+            updater::updater_check,
+            updater::updater_download_and_apply,
+            updater::updater_generate_manifest,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running 不准时阅读");
+}

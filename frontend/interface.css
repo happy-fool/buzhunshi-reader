@@ -1,0 +1,203 @@
+/* Reading chrome uses the active book theme. Text layout stays under reader control. */
+.main-body .toolbar {
+  background: var(--panel-bg);
+  box-shadow: inset 0 -1px var(--border);
+  gap: 8px;
+}
+.toolbar .toolbar-left, .main-body .content-area { min-width: 0 }
+.toolbar .toolbar-right { flex: 0 0 auto; gap: 3px }
+.toolbar .book-title { color: var(--tb-text); font-size: 14px }
+.toolbar .icon-btn:focus-visible, .main-body :is(.nav-btn,.v10-fold):focus-visible,
+.suite-panel :is(button,select,input,summary):focus-visible,
+.ann-selection-popup :is(button,textarea):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.main-body .sidebar { width: clamp(216px, 24vw, 280px); min-width: 0; flex-shrink: 0 }
+.sidebar .chapter-item { border-radius: 6px; min-height: 34px; box-sizing: border-box }
+.sidebar .chapter-item:has(.v10-fold) { margin-top: 9px; gap: 5px }
+.sidebar .chapter-item:has(.v10-fold) .chapter-num { min-width: 18px }
+.sidebar .chapter-item.active {
+  background: color-mix(in srgb, var(--reader-accent) 13%, var(--panel-bg));
+  box-shadow: inset 3px 0 var(--reader-accent);
+}
+.sidebar .chapter-item.active .chapter-name { color: var(--panel-text) }
+.chapter-item .v10-fold {
+  display: grid; place-items: center; width: 23px; height: 23px;
+  padding: 0; color: var(--panel-text); background: none; border: 0; border-radius: 5px; cursor: pointer;
+}
+.chapter-item .v10-fold:hover { background: var(--hover-bg) }
+.main-body .chapter-progress { background: var(--panel-bg); height: 39px }
+.chapter-progress .nav-btn { background: transparent; border-color: transparent }
+.chapter-progress .nav-btn:hover { background: var(--hover-bg); border-color: var(--border) }
+.chapter-progress [aria-label="切换进度范围"] { background: var(--hover-bg); font-variant-numeric: tabular-nums }
+.chapter-progress .progress-slider {
+  min-width: 36px;
+  background: linear-gradient(to right, var(--reader-accent) var(--read-progress), var(--slider-bg) var(--read-progress));
+}
+.chapter-progress .progress-slider::-webkit-slider-thumb { width: 12px; height: 12px }
+
+/* Shared preferences shell. Both native Vue pages and embedded tools occupy the same scroll area. */
+.settings-panel.suite-panel {
+  --rail: color-mix(in srgb, var(--reader-accent) 7%, var(--panel-bg));
+  --selected: color-mix(in srgb, var(--reader-accent) 17%, var(--panel-bg));
+  --subtle-text: color-mix(in srgb, var(--panel-text) 76%, var(--panel-bg));
+  inset: 50px 0 16px; margin: auto; height: auto; max-height: 820px;
+  width: min(1000px, calc(100vw - 40px)) !important;
+  display: grid; grid-template-columns: 156px minmax(0,1fr); grid-template-rows: 65px minmax(0,1fr) auto;
+  border: 1px solid var(--border); border-radius: 16px; box-sizing: border-box;
+  overflow: hidden; box-shadow: 0 18px 70px #0004;
+  background: linear-gradient(to right, var(--rail) 155px,var(--border) 155px 156px,var(--panel-bg) 156px);
+  font-family: "Segoe UI","Microsoft YaHei UI",sans-serif; font-size: 14px;
+  accent-color: var(--reader-accent);
+}
+.suite-panel > .panel-header { display: contents }
+.suite-panel .preferences-label {
+  grid-area: 1 / 1; align-self: center; padding-left: 21px; font-size: 14px; font-weight: 650;
+}
+.suite-panel .preferences-heading {
+  grid-area: 1 / 2; display: flex; align-items: center; margin: 0; padding: 0 54px 0 24px;
+  border-bottom: 1px solid var(--border); font-size: 19px; font-weight: 650; letter-spacing: .03em;
+}
+.suite-panel .panel-header > .close-btn { grid-area: 1 / 2; align-self: center; justify-self: end; margin-right: 15px }
+.suite-panel .panel-header .panel-tabs {
+  grid-area: 2 / 1 / 4 / 2; display: flex; flex-direction: column; justify-content: flex-start;
+  gap: 4px; padding: 0 10px 14px; overflow-y: auto; flex-wrap: nowrap;
+}
+.suite-panel .panel-tabs .ptab {
+  display: flex; align-items: center; gap: 10px; min-height: 37px; flex-shrink: 0; padding: 8px 12px;
+  font-size: 13px; font-weight: 500; color: var(--subtle-text); background: transparent;
+  border-radius: 7px; white-space: nowrap;
+}
+.panel-tabs .ptab svg {
+  width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.65;
+  stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0;
+}
+.suite-panel .panel-tabs .ptab:hover { background: var(--hover-bg) }
+.suite-panel .panel-tabs .ptab[aria-current="page"] {
+  color: var(--panel-text); background: var(--selected); font-weight: 650;
+  box-shadow: inset 3px 0 var(--reader-accent);
+}
+.suite-panel > :is(.panel-body,.suite-host) {
+  grid-area: 2 / 2; min-height: 0; min-width: 0; overflow: auto;
+  padding: 18px 24px 24px; scrollbar-gutter: stable; box-sizing: border-box;
+}
+.suite-panel > .panel-footer { grid-area: 3 / 2; padding: 8px; color: var(--subtle-text) }
+.suite-panel :is(select,input:not([type=checkbox],[type=range],[type=color]),textarea) { max-width: 100%; min-width: 0; box-sizing: border-box }
+.suite-panel select option { color: var(--panel-text); background: var(--panel-bg) }
+.suite-panel .panel-body:has(.theme-grid) {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 24px; align-content: start;
+}
+.suite-panel .panel-body:has(.theme-grid) > .setting-group {
+  grid-column: 1 / -1; padding: 13px 0; margin: 0; border-bottom: 1px solid var(--border);
+}
+.suite-panel .panel-body > .setting-group:has(> .slider) { grid-column: auto }
+.suite-panel .panel-body .theme-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px }
+.suite-panel .theme-grid .theme-card {
+  display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 8px 11px;
+  border: 1px solid #8885; border-radius: 7px; text-align: start;
+}
+.suite-panel .theme-grid .theme-card::before {
+  content: ''; position: static; width: 14px; height: 10px; flex: 0 0 14px; opacity: .68;
+  background: linear-gradient(currentColor,currentColor) 0 0 / 100% 1.5px,
+              linear-gradient(currentColor,currentColor) 0 50% / 100% 1.5px,
+              linear-gradient(currentColor,currentColor) 0 100% / 62% 1.5px;
+  background-repeat: no-repeat;
+}
+.suite-panel .theme-grid .theme-card.active { outline: 2px solid var(--reader-accent); outline-offset: 1px }
+.suite-panel .theme-grid .theme-card.active::after { content: '✓'; margin-left: auto }
+.suite-panel .font-grid { grid-template-columns: repeat(auto-fit,minmax(88px,1fr)); gap: 6px }
+.suite-panel .font-grid .font-btn { padding: 8px 4px; font-size: 14px }
+.suite-panel .suite-fonts { background: var(--rail); border-color: var(--border) !important }
+.suite-fonts input::file-selector-button {
+  border: 1px solid var(--btn-border); border-radius: 6px; padding: 5px 8px;
+  color: var(--panel-text); background: var(--btn-bg); cursor: pointer;
+}
+.suite-panel .suite-fonts [data-remove] { margin-top: 5px }
+.suite-panel .suite-fonts:not([data-active^="external:"]) [data-remove] { display: none }
+.suite-panel .suite-fonts [role=status] { margin: 6px 0 0; font-size: 12px; color: var(--subtle-text) }
+.suite-panel .setting-value { color: var(--subtle-text); font-variant-numeric: tabular-nums }
+.suite-panel .v10-layout { border-color: var(--border); background: var(--rail) }
+.suite-panel .v10-layout :is(input:not([type=checkbox]),select,button) { background: var(--panel-bg); border-color: var(--btn-border) }
+.suite-panel .v10-layout small { color: var(--subtle-text); opacity: 1 }
+.suite-panel .suite-host > h3, .suite-panel .suite-embedded.adv-modal .adv-head,
+.suite-panel .suite-embedded.ann-dialog > .ann-toolbar:first-of-type { display: none }
+.suite-host > p:first-of-type { margin: 0 0 12px; color: var(--subtle-text) }
+.suite-panel .suite-toolbar-row { border-color: var(--border); padding: 7px 0 }
+.suite-toolbar-row label { display: flex; align-items: center; gap: 8px }
+.suite-panel .suite-toolbar-row button { width: 32px; height: 30px; padding: 0 }
+.suite-toolbar-row button:disabled { opacity: .3 }
+.suite-panel .interaction-toggle {
+  display: flex; align-items: center; gap: 10px; padding: 13px 0; border-bottom: 1px solid var(--border);
+}
+.interaction-zones { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-top: 18px }
+.interaction-zones label { min-width: 0; padding: 12px; border-radius: 8px; background: var(--rail); font-size: 13px }
+.suite-panel .interaction-zones select { background: var(--panel-bg); border-color: var(--btn-border) }
+.suite-host[data-page=processing] { container: processing / inline-size }
+.suite-panel .suite-host dialog.suite-embedded {
+  position: static; display: block; box-sizing: border-box; width: 100% !important;
+  height: auto !important; max-height: none !important; max-width: none; margin: 0 !important; padding: 0 !important;
+  border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  background: transparent !important; color: inherit !important;
+}
+.suite-panel .adv-grid { height: clamp(290px,54vh,580px) }
+.suite-panel .suite-embedded.adv-modal .adv-tools { padding: 0 0 12px; gap: 4px; border-color: var(--border) }
+.suite-panel .adv-tools [data-tab][aria-selected=true], .suite-panel .adv-tools [data-do=apply] {
+  background: var(--selected); color: var(--panel-text); font-weight: 600;
+}
+.suite-panel .adv-switches { padding: 12px 0; gap: 6px }
+.suite-panel .adv-switches label { min-width: 0; padding: 9px; border-color: var(--border) }
+.suite-panel .adv-switches label:has(input:checked) { background: var(--rail); border-color: var(--reader-accent) }
+.suite-panel .adv-switches input:checked { background: var(--reader-accent) }
+.suite-panel .adv-left, .suite-panel .adv-right { padding: 6px 10px; min-width: 0 }
+@container processing (max-width: 590px) {
+  .suite-panel .adv-grid { display: block; height: auto !important }
+  .suite-panel .adv-right { border-left: 0; border-top: 1px solid var(--border); padding-top: 14px }
+  .suite-panel .adv-switches { grid-template-columns: 1fr }
+}
+.ann-selection-popup.ann-selection-popup { width: max-content !important; max-width: min(410px,calc(100vw - 16px)) !important }
+.ann-selection-popup .ann-actions button { min-height: 30px; padding-inline: 9px }
+.ann-selection-popup .ann-actions button[data-s=highlight] { background: color-mix(in srgb,currentColor 14%,transparent); font-weight: 650 }
+.ann-selection-popup .ann-colors { border-top: 1px solid #8884; padding-top: 10px }
+.ann-selection-popup .ann-colors button[aria-pressed=true] { outline-offset: 2px }
+.ann-selection-popup [data-s=close] { margin-left: auto }
+
+.reader-container .welcome {
+  box-sizing: border-box; padding: clamp(24px,7vh,80px) clamp(16px,4vw,40px);
+}
+.welcome .welcome-icon { display: grid; place-items: center; width: 64px; height: 74px; margin-bottom: 12px;
+  background: var(--panel-bg); color: var(--reader-accent); border: 1px solid var(--border);
+  border-radius: 4px 11px 11px 4px; box-shadow: inset 4px 0 var(--reader-accent), 0 4px 12px #0001 }
+.welcome .welcome-icon svg { width: 32px; height: 32px }
+.welcome .welcome-sub { font-size: 13px; color: var(--panel-text); opacity: .8 }
+.welcome .welcome-btn { color: var(--panel-bg); background: var(--panel-text); font-weight: 600; padding: 9px 20px }
+.welcome .welcome-features { display: none }
+.welcome .welcome-recents { max-width: 650px; margin-top: 28px; border-top: 1px solid var(--border); padding-top: 16px }
+.welcome .recent-item { background: var(--panel-bg); padding: 11px 12px }
+.welcome .recent-list { gap: 4px }
+
+@media (max-width: 760px) {
+  .settings-panel.suite-panel {
+    grid-template-columns: minmax(0,1fr); grid-template-rows: 46px auto minmax(0,1fr) auto;
+    inset: 39px 0 6px; width: calc(100vw - 12px) !important; max-width: none !important; border-radius: 10px; background: var(--panel-bg);
+  }
+  .suite-panel .preferences-label { display: none }
+  .suite-panel .preferences-heading, .suite-panel .panel-header > .close-btn { grid-area: 1 / 1 }
+  .suite-panel .panel-header .panel-tabs { grid-area: 2 / 1; flex-direction: row; padding: 5px 8px; overflow-x: auto; border-bottom: 1px solid var(--border) }
+  .suite-panel .panel-tabs .ptab { min-height: 32px; padding: 4px 9px }
+  .suite-panel .panel-tabs .ptab svg { display: none }
+  .suite-panel > :is(.panel-body,.suite-host) { grid-area: 3 / 1; padding: 12px 16px }
+  .suite-panel > .panel-footer { grid-area: 4 / 1 }
+  .main-body .sidebar { position: absolute; height: calc(100% - 34px); box-shadow: 5px 0 20px #0002 }
+  .toolbar .toolbar-right { gap: 0 }
+}
+@media (max-width: 520px) {
+  .suite-panel .panel-body:has(.theme-grid) { display: block }
+  .suite-panel .v10-fields { grid-template-columns: 1fr }
+  .suite-panel .interaction-zones { gap: 4px }
+  .suite-panel .interaction-zones label { padding: 6px }
+  .suite-panel .interaction-zones select { padding: 5px 1px }
+  .main-body .toolbar { padding-inline: 4px; gap: 0 }
+  .toolbar .icon-btn { width: 28px; padding: 4px }
+  .chapter-progress .nav-btn { padding-inline: 5px }
+}

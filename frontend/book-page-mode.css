@@ -1,0 +1,520 @@
+/* ==========================================================================
+   TaleTin-Inspired Book Page Mode Styles (实体书精排 · 双栏对开 · 气泡脚注 · 绕图与卡片)
+   ========================================================================== */
+
+.app.book-page-mode .content-area {
+  position: relative;
+}
+
+.app.book-page-mode .reader-container {
+  overflow: hidden !important;
+  position: relative !important;
+  scrollbar-gutter: auto !important;
+  user-select: text;
+  background: var(--reader-bg) !important;
+}
+
+/* Hide non-current chapters cleanly while in paginated book spread mode */
+.app.book-page-mode .reader-container [data-inf-chapter]:not([data-book-active="true"]) {
+  display: none !important;
+}
+
+/* CRITICAL FIX: Disable content-visibility & BFC isolation on TXT blocks so multi-column measures ALL pages! */
+.app.book-page-mode .txt-paragraph-block {
+  content-visibility: visible !important;
+  contain: none !important;
+  contain-intrinsic-block-size: auto !important;
+  display: block !important;
+}
+.app.book-page-mode .scroll-layer,
+.app.book-page-mode [data-inf-chapter][data-book-active="true"] {
+  overflow: visible !important;
+}
+
+/* Paginated multi-column viewport inside reader-container */
+.app.book-page-mode .reader-container .reader-content {
+  position: absolute !important;
+  top: var(--book-pad-top, 34px) !important;
+  left: var(--book-pad-left, 44px) !important;
+  width: var(--book-view-width, 820px) !important;
+  max-width: none !important;
+  height: var(--book-page-height, 600px) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  overflow: visible !important;
+  column-count: var(--book-cols, 2) !important;
+  column-width: auto !important;
+  column-gap: var(--book-col-gap, 68px) !important;
+  column-fill: auto !important;
+  transform: translateX(var(--book-tx, 0px));
+  transition: none;
+  font-weight: var(--book-font-weight, 400);
+  z-index: 2;
+}
+.app.book-page-mode .reader-container .reader-content.book-no-anim {
+  transition: none !important;
+}
+.app.book-page-mode .reader-container .reader-content::after {
+  display: none !important;
+}
+
+/* Editorial CJK + Latin Typography (Inspired by TaleTin) */
+.app.book-page-mode .reader-content .para,
+.app.book-page-mode .reader-content .md-body p {
+  text-align: justify;
+  text-justify: inter-ideograph;
+  text-autospace: normal;
+  line-break: strict;
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: auto;
+  hyphenate-limit-chars: 6 3 2;
+  font-kerning: normal;
+  orphans: 2;
+  widows: 2;
+}
+.app.book-page-mode .reader-content .chapter-title,
+.app.book-page-mode .reader-content .md-body h1,
+.app.book-page-mode .reader-content .md-body h2,
+.app.book-page-mode .reader-content .md-body h3,
+.app.book-page-mode .reader-content .md-body h4 {
+  break-after: avoid;
+  page-break-after: avoid;
+  text-align: left;
+  letter-spacing: 0.03em;
+}
+.app.book-page-mode .reader-content .chapter-title {
+  font-size: 1.32em;
+  margin: 0 0 18px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--reader-accent) 26%, transparent);
+}
+
+/* Crisp <ruby> Pinyin / Furigana Annotations (TaleTin 《关雎》 style) */
+.ebook-content ruby {
+  ruby-position: over;
+  ruby-align: center;
+}
+.ebook-content rt {
+  font-size: 0.56em;
+  line-height: 1.15;
+  font-weight: 400;
+  color: color-mix(in srgb, var(--reader-text) 66%, var(--reader-bg));
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+/* TaleTin-style Blockquote / Callout Accent Card (for plain semantic blockquotes) */
+.app.book-page-mode .reader-content blockquote:not([style*="background"]) {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-left: 3.5px solid color-mix(in srgb, var(--reader-accent) 72%, transparent);
+  background: color-mix(in srgb, var(--reader-accent) 7%, var(--reader-bg));
+  border-radius: 0 6px 6px 0;
+}
+
+/* Prevent slicing images, figures, tables, code blocks, or blockquotes across columns */
+.app.book-page-mode .reader-content img,
+.app.book-page-mode .reader-content figure,
+.app.book-page-mode .reader-content svg,
+.app.book-page-mode .reader-content pre,
+.app.book-page-mode .reader-content blockquote,
+.app.book-page-mode .reader-content tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.app.book-page-mode .reader-content img:not(.ebook-inline-icon) {
+  display: block;
+  max-width: 100% !important;
+  max-height: calc(var(--book-page-height, 600px) - 42px) !important;
+  width: auto;
+  height: auto !important;
+  object-fit: contain;
+  margin: 10px auto;
+  border-radius: 5px;
+  cursor: zoom-in;
+}
+.app.book-page-mode .reader-content .ebook-note-reference img {
+  display: inline-block !important;
+  margin: 0 !important;
+  max-height: 1.1em !important;
+  cursor: pointer;
+}
+/* Respect EPUB floated illustrations (TaleTin 《关雎》 wrap-around style) */
+.app.book-page-mode .reader-content img[style*="float"],
+.app.book-page-mode .reader-content figure[style*="float"],
+.app.book-page-mode .reader-content div[style*="float"] {
+  max-width: 48% !important;
+  margin-top: 4px !important;
+  margin-bottom: 8px !important;
+}
+.app.book-page-mode .reader-content figure figcaption {
+  text-align: center;
+  font-size: 0.84em;
+  color: color-mix(in srgb, var(--reader-text) 66%, var(--reader-bg));
+  margin-top: 4px;
+  text-indent: 0 !important;
+}
+
+/* TaleTin-style Clean Editorial Tables */
+.app.book-page-mode .reader-content table {
+  display: table !important;
+  width: 100% !important;
+  border-collapse: collapse;
+  margin: 12px 0 !important;
+  font-size: 0.9em;
+  line-height: 1.55;
+  border-top: 1.5px solid color-mix(in srgb, var(--reader-text) 28%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--reader-text) 28%, transparent);
+}
+.app.book-page-mode .reader-content th {
+  background: color-mix(in srgb, var(--reader-accent) 12%, var(--reader-bg));
+  font-weight: 650;
+  color: var(--reader-text);
+  padding: 7px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--reader-text) 20%, transparent);
+  text-align: left;
+}
+.app.book-page-mode .reader-content td {
+  padding: 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--reader-text) 12%, transparent);
+  vertical-align: top;
+}
+
+/* Prevent paragraph text-indent from leaking into inline-block/inline-flex badges (e.g. [夹] / footnote pills) */
+.ebook-content.ebook-rich-css :is(span, a, em, strong, mark, small, sup, sub, ruby, code) {
+  text-indent: 0;
+}
+/* Hide EPUB 3 <aside> footnote definitions in-flow since they open in the floating footnote popover */
+.ebook-content aside.ebook-note-body {
+  display: none;
+}
+
+/* ==========================================================================
+   TaleTin-Style Crimson Pill Footnote Badges & Anchored Footnote Popover Bubble
+   ========================================================================== */
+.ebook-content .ebook-note-reference:not(:has(img)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.38em;
+  height: 1.38em;
+  padding: 0 0.28em;
+  margin: 0 0.14em;
+  border-radius: 999px;
+  background: #d84b4b;
+  color: #fff !important;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-size: 0.64em;
+  font-weight: 650;
+  line-height: 1;
+  text-indent: 0 !important;
+  text-decoration: none !important;
+  vertical-align: 0.28em;
+  box-shadow: 0 1px 3px rgba(216, 75, 75, 0.34);
+  transition: transform 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+  cursor: pointer;
+}
+.ebook-content .ebook-note-reference:not(:has(img)):hover {
+  background: #c13737;
+  transform: translateY(-1px) scale(1.08);
+  box-shadow: 0 3px 8px rgba(193, 55, 55, 0.38);
+}
+
+.ebook-note-popover {
+  position: fixed;
+  z-index: 10020;
+  width: min(390px, calc(100vw - 24px));
+  max-height: min(320px, 46vh);
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--reader-text) 16%, transparent);
+  background: color-mix(in srgb, var(--panel-bg) 96%, var(--reader-bg));
+  color: var(--panel-text);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.20), 0 2px 8px rgba(0, 0, 0, 0.08);
+  font: 13.5px/1.62 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  transform-origin: center bottom;
+  animation: bookNotePopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ebook-note-popover.below {
+  transform-origin: center top;
+}
+@keyframes bookNotePopIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.ebook-note-popover-arrow {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  background: color-mix(in srgb, var(--panel-bg) 96%, var(--reader-bg));
+  border-right: 1px solid color-mix(in srgb, var(--reader-text) 16%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--reader-text) 16%, transparent);
+  transform: rotate(45deg);
+  bottom: -6px;
+  pointer-events: none;
+}
+.ebook-note-popover.below .ebook-note-popover-arrow {
+  top: -6px;
+  bottom: auto;
+  transform: rotate(225deg);
+}
+.ebook-note-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--reader-text) 10%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--panel-text) 72%, transparent);
+}
+.ebook-note-popover-close {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+}
+.ebook-note-popover-close:hover {
+  background: color-mix(in srgb, var(--reader-text) 10%, transparent);
+}
+.ebook-note-popover-body {
+  padding: 10px 14px 12px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.ebook-note-popover-body p { margin: 0 0 6px; text-indent: 0 !important; }
+.ebook-note-popover-body p:last-child { margin-bottom: 0; }
+.ebook-note-popover-body img { max-width: 100%; max-height: 180px; border-radius: 5px; object-fit: contain; }
+
+/* Click-to-zoom Image Lightbox */
+.book-image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  background: rgba(12, 14, 18, 0.78);
+  backdrop-filter: blur(6px);
+  animation: bookNotePopIn 180ms ease both;
+}
+.book-image-lightbox figure {
+  margin: 0;
+  max-width: 92vw;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.book-image-lightbox img {
+  max-width: 90vw;
+  max-height: 80vh;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
+  background: #fff;
+}
+.book-image-lightbox figcaption {
+  color: #f2f4f7;
+  font-size: 13px;
+  text-align: center;
+}
+.book-lightbox-close {
+  position: absolute;
+  top: 18px;
+  right: 22px;
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.book-lightbox-close:hover { background: rgba(255, 255, 255, 0.18); }
+
+/* ==========================================================================
+   Physical Book Chrome: Clean Edge-to-Edge Paper, Paper Edges, Spine, Header/Footer
+   ========================================================================== */
+.book-page-chrome {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Avoid duplicate running header/footer when custom reader-info bars are enabled */
+.app.book-page-mode .reader-info-header,
+.app.book-page-mode .reader-info-footer {
+  display: none !important;
+}
+
+/* Clip overflow outside the current spread so adjacent columns never peek through the edges! */
+.app.book-page-mode .reader-container::before,
+.app.book-page-mode .reader-container::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--reader-bg);
+  pointer-events: none;
+  z-index: 5;
+}
+.app.book-page-mode .reader-container::before { left: 0; width: var(--book-pad-left, 44px); }
+.app.book-page-mode .reader-container::after { right: 0; width: var(--book-pad-right, 44px); }
+
+/* Layered physical paper-stack edges flush with left and right margins */
+.book-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--book-edge-width, 13px);
+  pointer-events: none;
+  z-index: 8;
+  transition: width 220ms ease, opacity 220ms ease;
+}
+.book-edge-left {
+  left: 0;
+  background:
+    repeating-linear-gradient(
+      to right,
+      color-mix(in srgb, var(--reader-text) 13%, var(--reader-bg)) 0px,
+      color-mix(in srgb, var(--reader-text) 13%, var(--reader-bg)) 1px,
+      color-mix(in srgb, var(--reader-bg) 95%, var(--reader-text)) 1px,
+      color-mix(in srgb, var(--reader-bg) 95%, var(--reader-text)) 3px
+    );
+  box-shadow: inset -4px 0 10px -4px color-mix(in srgb, var(--reader-text) 20%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--reader-text) 12%, transparent);
+}
+.book-edge-right {
+  right: 0;
+  background:
+    repeating-linear-gradient(
+      to left,
+      color-mix(in srgb, var(--reader-text) 13%, var(--reader-bg)) 0px,
+      color-mix(in srgb, var(--reader-text) 13%, var(--reader-bg)) 1px,
+      color-mix(in srgb, var(--reader-bg) 95%, var(--reader-text)) 1px,
+      color-mix(in srgb, var(--reader-bg) 95%, var(--reader-text)) 3px
+    );
+  box-shadow: inset 4px 0 10px -4px color-mix(in srgb, var(--reader-text) 20%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--reader-text) 12%, transparent);
+}
+
+/* Soft central book-spine crease shadow between left & right columns */
+.book-page-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 36px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 6;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--reader-text) 4%, transparent) 36%,
+    color-mix(in srgb, var(--reader-text) 10%, transparent) 50%,
+    color-mix(in srgb, var(--reader-text) 4%, transparent) 64%,
+    transparent 100%
+  );
+  opacity: 0.62;
+}
+
+/* Minimalist Running Header & Footer (pure typography, zero floating clutter) */
+.book-running-header,
+.book-running-footer {
+  position: absolute;
+  left: calc(var(--book-edge-width, 13px) + 16px);
+  right: calc(var(--book-edge-width, 13px) + 16px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--reader-text) 52%, var(--reader-bg));
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  pointer-events: none;
+  z-index: 9;
+}
+.book-running-header {
+  top: 6px;
+  height: 20px;
+}
+.book-running-footer {
+  bottom: 5px;
+  height: 20px;
+}
+.book-running-chapter,
+.book-running-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 46%;
+}
+
+/* Dark theme gentle legibility safety for EPUB custom rich styles */
+.app.theme-dark .ebook-content.ebook-rich-css [style*="background"],
+.app.theme-night .ebook-content.ebook-rich-css [style*="background"],
+.app.theme-gruvboxdark .ebook-content.ebook-rich-css [style*="background"] {
+  color: #1f2429;
+}
+
+/* Settings Card Controls */
+.book-page-setting-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin-top: 12px;
+}
+.book-page-setting-grid label {
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+}
+.book-page-setting-grid select {
+  padding: 6px 8px;
+  border: 1px solid var(--btn-border);
+  border-radius: 7px;
+  background: var(--panel-bg);
+  color: var(--panel-text);
+  font: inherit;
+}
+.book-page-edge-check {
+  grid-column: 1 / -1;
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .book-running-title { display: none; }
+  .book-page-setting-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app.book-page-mode .reader-container .reader-content,
+  .ebook-note-popover,
+  .book-image-lightbox {
+    transition: none !important;
+    animation: none !important;
+  }
+}

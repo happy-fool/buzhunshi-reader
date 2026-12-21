@@ -1,0 +1,15 @@
+const infBook=_(localStorage.getItem('xiyue_scroll_progress_scope')!=='chapter');function infScope(){infBook.value=!infBook.value;localStorage.setItem('xiyue_scroll_progress_scope',infBook.value?'book':'chapter');Zn()}
+const infEnabled=_(localStorage.getItem('xiyue_infinite_enabled')!=='false'),infPanel=_(false);
+const infActions=[['none','不执行'],['up','上一屏'],['down','下一屏'],['prev','上一章'],['next','下一章'],['toc','目录'],['settings','阅读设置'],['auto','自动滚动开关'],['toolbar','显示/隐藏工具栏']];
+let infSaved;try{infSaved=JSON.parse(localStorage.getItem('xiyue_click_zones'))}catch{}
+const infZones=_(Array.isArray(infSaved)&&infSaved.length===9?infSaved.map(a=>infActions.some(v=>v[0]===a)?a:'none'):['up','up','up','up','toolbar','down','down','down','down']);
+function infSetZone(index,event){infZones.value[index]=event.target.value;localStorage.setItem('xiyue_click_zones',JSON.stringify(infZones.value))}
+function infToggle(){const el=infCurrent(),offset=el&&b.value?Math.max(0,b.value.scrollTop-infTop(el)):0;infEnabled.value=!infEnabled.value;localStorage.setItem('xiyue_infinite_enabled',String(infEnabled.value));infJump(l.value,offset)}
+const infStart=_(0),infEnd=_(0);let infBusy=false,infEpoch=0;
+function infNodes(){return b.value?[...b.value.querySelectorAll('[data-inf-chapter]')]:[]}
+function infTop(el){return el.getBoundingClientRect().top-b.value.getBoundingClientRect().top+b.value.scrollTop}
+function infReset(){infBusy=true;infEpoch++;const paged=typeof bookPageMode!=='undefined'&&bookPageMode.value;infStart.value=paged?l.value:(infEnabled.value?Math.max(0,l.value-2):l.value);infEnd.value=paged?Math.min(i.value.length,l.value+1):(infEnabled.value?Math.min(i.value.length,l.value+8):l.value+1);if(b.value)b.value.style.overflowAnchor='none'}
+function infRelease(){const epoch=infEpoch;requestAnimationFrame(()=>requestAnimationFrame(()=>{if(epoch===infEpoch){infBusy=false;infUpdate()}}))}
+function infCurrent(){return infNodes().find(el=>Number(el.dataset.infChapter)===l.value)}
+function infUpdate(){if(!infEnabled.value||infBusy||!b.value||!s.value||(typeof bookPageMode!=='undefined'&&bookPageMode.value))return;const box=b.value,nodes=infNodes();if(!nodes.length)return;const top=box.scrollTop;let current=nodes[0];for(const el of nodes){if(infTop(el)<=top+2)current=el;else break}const idx=Number(current.dataset.infChapter);l.value=idx;const lo=Math.max(0,idx-2),hi=Math.min(i.value.length,idx+8);if(lo===infStart.value&&hi===infEnd.value)return;const delta=infTop(current)-top,epoch=infEpoch;infBusy=true;infStart.value=lo;infEnd.value=hi;Pt(()=>{if(epoch!==infEpoch)return;const anchor=infCurrent();if(anchor)box.scrollTop=infTop(anchor)-delta;et=-1;infRelease()})}
+function infJump(idx,offset=0){const index=Math.max(0,Math.min(idx,i.value.length-1));if(deferReaderSectionJump(index,()=>infJump(index,offset)))return;l.value=index;infReset();Pt(()=>{if(typeof bookPageMode!=='undefined'&&bookPageMode.value){if(typeof bookPageScheduleMeasure==='function')bookPageScheduleMeasure(false);Zn();infRelease();Ge();return}const el=infCurrent();if(el&&b.value)b.value.scrollTop=infTop(el)+offset;Zn();infRelease();Ge()})}

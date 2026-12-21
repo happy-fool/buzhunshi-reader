@@ -1,0 +1,1443 @@
+.reader-container .reader-content::after {
+  display: block;
+  height: var(--reader-page-tail, 0px);
+  content: '';
+}
+
+.app.document-view {
+  --document-workspace: #e9edf3;
+  --document-paper: #ffffff;
+  --document-ink: var(--doc-ink-live, #263240);
+  --document-chrome: #f3f5f8;
+  --document-line: #d4dce6;
+  --document-accent: #185abd;
+  --document-accent-soft: #e6effa;
+  --doc-office-blue: #185abd;
+  --doc-office-blue-deep: #13479a;
+}
+
+/* ==========================================================================
+   Office / Word Style Window Titlebar
+   ========================================================================== */
+.app.document-view .titlebar {
+  height: 38px !important;
+  background: linear-gradient(90deg, #1b5ec2 0%, #185abd 55%, #144ea4 100%) !important;
+  color: #ffffff !important;
+  border-bottom: 1px solid #124594 !important;
+  padding: 0 6px 0 10px;
+  gap: 8px;
+}
+.app.document-view .titlebar .titlebar-left {
+  display: none;
+}
+.app.document-view .titlebar .win-btn {
+  color: rgba(255, 255, 255, 0.92) !important;
+  border-radius: 5px;
+}
+.app.document-view .titlebar .win-btn:hover {
+  background: rgba(255, 255, 255, 0.16) !important;
+}
+.app.document-view .titlebar .win-btn.close:hover {
+  background: #e81123 !important;
+  color: #ffffff !important;
+}
+
+.doc-titlebar-chrome {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  animation: doc-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.doc-qat {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.doc-w-badge {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #185abd;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  margin-right: 4px;
+}
+.doc-autosave {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.92);
+  font: 500 11.5px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.doc-autosave:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.doc-autosave-pill {
+  position: relative;
+  width: 26px;
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  transition: background-color 180ms ease;
+}
+.doc-autosave-pill i {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.doc-autosave.on .doc-autosave-pill {
+  background: rgba(255, 255, 255, 0.42);
+}
+.doc-autosave.on .doc-autosave-pill i {
+  transform: translateX(12px);
+}
+.doc-qat-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.doc-qat-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.doc-qat-btn:active {
+  transform: scale(0.9);
+}
+.doc-qat-btn.saved {
+  background: rgba(140, 240, 170, 0.28);
+  color: #d9ffe5;
+}
+
+.doc-title-filename {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 340px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #ffffff;
+  font: 500 12.5px/1.2 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.doc-title-filename:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.doc-title-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.doc-title-state {
+  flex-shrink: 0;
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.doc-title-search {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: clamp(130px, 22vw, 260px);
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.9);
+  font: 12px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, width 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.doc-title-search:hover {
+  background: rgba(255, 255, 255, 0.25);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+/* ==========================================================================
+   Reader Toolbar & Chrome Harmony in Document View
+   ========================================================================== */
+.app.document-view .main-body .toolbar,
+.app.document-view .chapter-progress {
+  background: var(--document-chrome);
+  color: var(--document-ink);
+  border-color: var(--document-line);
+  --tb-text: var(--document-ink);
+  --panel-text: var(--document-ink);
+  --panel-bg: var(--document-chrome);
+  --reader-accent: var(--document-accent);
+  --hover-bg: #e4eaf3;
+  --slider-bg: #d3dce7;
+  --border: var(--document-line);
+}
+.app.document-view .main-body .toolbar {
+  height: 38px;
+  box-shadow: inset 0 -1px var(--document-line);
+}
+.document-view .toolbar .icon-btn[data-suite-id="文档视图"][aria-pressed="true"] {
+  color: var(--document-accent);
+}
+
+/* ==========================================================================
+   Interactive Responsive Ribbon (ALWAYS visible in Document View!)
+   ========================================================================== */
+.document-ribbon {
+  display: none;
+  container-name: document-ribbon;
+  container-type: inline-size;
+  flex: 0 0 auto;
+  min-width: 0;
+  background: var(--document-chrome);
+  color: var(--document-ink);
+  border-bottom: 1px solid var(--document-line);
+  font: 12px/1.2 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  user-select: none;
+  z-index: 98;
+}
+.app.document-view .document-ribbon {
+  display: block;
+  animation: doc-ribbon-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ribbon-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 31px;
+  padding: 3px 12px 0;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ribbon-tabs::-webkit-scrollbar { display: none; }
+
+.ribbon-file-tab {
+  padding: 5px 13px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 5px 5px 0 0;
+  background: var(--document-accent);
+  color: #ffffff;
+  font: 600 12px/1.2 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  transition: filter 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ribbon-file-tab:hover { filter: brightness(1.09); }
+.ribbon-file-tab:active { transform: scale(0.96); }
+
+.ribbon-tab-btn {
+  position: relative;
+  padding: 6px clamp(9px, 1.3vw, 15px);
+  border: 0;
+  border-radius: 5px 5px 0 0;
+  background: transparent;
+  color: #425163;
+  font: 500 12.5px/1.2 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+.ribbon-tab-btn:hover {
+  background: rgba(24, 90, 189, 0.08);
+  color: #185abd;
+}
+.ribbon-tab-btn.ribbon-tab-current {
+  color: #185abd;
+  font-weight: 650;
+  background: #ffffff;
+  box-shadow: 0 -1px 0 var(--document-line), -1px 0 0 var(--document-line), 1px 0 0 var(--document-line);
+}
+.ribbon-tab-btn.ribbon-tab-current::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--document-accent);
+  animation: doc-tab-bar 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ribbon-collapse-btn {
+  margin-left: auto;
+  width: 26px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #5b6a7d;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.ribbon-collapse-btn:hover {
+  background: #e2e8f2;
+  color: #185abd;
+}
+
+/* Collapsible Ribbon Panel wrapper with smooth spring grid-row animation */
+.ribbon-body-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  padding: 0 10px 7px;
+  transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1), padding 220ms ease, opacity 180ms ease;
+}
+.document-ribbon.ribbon-collapsed .ribbon-body-wrap {
+  grid-template-rows: 0fr;
+  padding-bottom: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ribbon-panel {
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  border: 1px solid var(--document-line);
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 2px 10px -6px rgba(24, 48, 84, 0.14);
+  animation: doc-panel-swap 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ribbon-panel::-webkit-scrollbar { display: none; }
+
+.ribbon-group {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 6px 11px 4px;
+  min-height: 76px;
+  box-sizing: border-box;
+  transition: padding 180ms ease;
+}
+.ribbon-group + .ribbon-group {
+  border-inline-start: 1px solid #e7ecf3;
+}
+.ribbon-group-body, .ribbon-row, .ribbon-styles {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.ribbon-group-font .ribbon-group-body,
+.ribbon-group-paragraph .ribbon-group-body,
+.ribbon-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+}
+.ribbon-group-label {
+  margin-top: 3px;
+  text-align: center;
+  color: #6a7789;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+/* Interactive Fluent Ribbon Controls */
+.ribbon-tool {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #2c3847;
+  font: 12.5px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ribbon-tool:hover {
+  background: #edf3fb;
+  border-color: #d2e1f4;
+}
+.ribbon-tool:active {
+  transform: scale(0.92);
+}
+.ribbon-tool-on {
+  background: #dbe8fa;
+  border-color: #a8c4ec;
+  color: var(--document-accent);
+}
+
+.ribbon-select {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid #cfd8e4;
+  border-radius: 4px;
+  background: #fafbfd;
+  color: #243040;
+  font: 12px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 140ms ease, background-color 140ms ease, width 180ms ease;
+}
+.ribbon-select:hover, .ribbon-select:focus {
+  border-color: var(--document-accent);
+  background: #ffffff;
+}
+.ribbon-font-select { width: 102px; }
+.ribbon-size-select { width: 48px; }
+
+.ribbon-ink, .ribbon-marker { position: relative; font-weight: 600; }
+.ribbon-ink::after, .ribbon-marker::after {
+  position: absolute;
+  bottom: 2px;
+  left: 4px;
+  right: 4px;
+  height: 2.5px;
+  border-radius: 2px;
+  content: '';
+  transition: background-color 160ms ease;
+}
+.ribbon-ink::after { background: var(--ribbon-ink-color, #263240); }
+.ribbon-marker::after { background: var(--ribbon-hi-color, #ffd866); }
+
+.ribbon-hi-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: #f3f6fa;
+  border: 1px solid #e2e8f0;
+}
+.ribbon-hi-dot {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 1.5px solid rgba(0, 0, 0, 0.14);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 140ms ease;
+}
+.ribbon-hi-dot:hover { transform: scale(1.22); }
+.ribbon-hi-dot.active {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 1.5px #ffffff, 0 0 0 3px var(--document-accent);
+}
+
+.ribbon-big-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 48px;
+  height: 52px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #283545;
+  font: 11.5px/1.1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 130ms ease, border-color 130ms ease, transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ribbon-big-btn svg { color: var(--document-accent); }
+.ribbon-big-btn:hover {
+  background: #edf3fb;
+  border-color: #cfe0f5;
+}
+.ribbon-big-btn:active { transform: scale(0.95); }
+.ribbon-exit-btn svg { color: #b54242; }
+.ribbon-marker-lg {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  font-weight: 700;
+  font-size: 13px;
+  border-bottom: 3px solid var(--ribbon-hi-color, #ffd866);
+}
+
+.ribbon-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 23px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #2c3847;
+  font: 12px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+.ribbon-mini-btn svg { color: var(--document-accent); flex-shrink: 0; }
+.ribbon-mini-btn:hover {
+  background: #edf3fb;
+  border-color: #d2e1f4;
+}
+.ribbon-mini-btn:active { transform: scale(0.96); }
+
+.ribbon-para-meta {
+  font-size: 11px;
+  color: #677689;
+  padding: 2px 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ribbon-styles { gap: 5px; }
+.ribbon-style {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 68px;
+  height: 48px;
+  padding: 3px 4px;
+  border: 1px solid #dfe5ee;
+  border-radius: 6px;
+  background: #fafbfd;
+  color: #283545;
+  cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.ribbon-style:hover {
+  transform: translateY(-1px);
+  border-color: #aec7e7;
+  background: #f2f7fd;
+  box-shadow: 0 3px 8px -4px rgba(24, 90, 189, 0.2);
+}
+.ribbon-style:active { transform: scale(0.96); }
+.ribbon-style-current {
+  border-color: var(--document-accent);
+  background: #eaf2fc;
+  box-shadow: inset 0 0 0 1px rgba(24, 90, 189, 0.2);
+}
+.ribbon-style-sample { font-size: 13px; font-weight: 600; line-height: 1.15; }
+.ribbon-style-official .ribbon-style-sample { font-family: "SimSun", serif; }
+.ribbon-style-review .ribbon-style-sample { font-family: "KaiTi", serif; color: #185abd; }
+.ribbon-style-name { font-size: 10.5px; color: #5b697c; }
+
+.ribbon-chip {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid #d2dce8;
+  border-radius: 6px;
+  background: #fafbfd;
+  color: #2b3848;
+  font: 500 12px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease, transform 130ms ease;
+}
+.ribbon-chip:hover {
+  background: #eef4fc;
+  border-color: #a9c4e7;
+}
+.ribbon-chip.active {
+  background: #e1ecfb;
+  border-color: var(--document-accent);
+  color: var(--document-accent);
+  font-weight: 650;
+}
+.ribbon-chip:active { transform: scale(0.96); }
+
+.ribbon-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #2c3949;
+  cursor: pointer;
+}
+.ribbon-check:hover { background: #edf3fb; }
+.ribbon-check input { accent-color: var(--document-accent); }
+
+/* ==========================================================================
+   Dynamic Responsive Ribbon Scaling (Adapts smoothly as window resizes!)
+   ========================================================================== */
+@container document-ribbon (max-width: 980px) {
+  .ribbon-style-compact,
+  .ribbon-style-review { display: none; }
+  .ribbon-group { padding: 6px 8px 4px; }
+  .ribbon-font-select { width: 88px; }
+}
+@container document-ribbon (max-width: 780px) {
+  .ribbon-group-clipboard .ribbon-stack { display: none; }
+  .ribbon-style { width: 58px; }
+  .ribbon-para-meta { display: none; }
+  .ribbon-hi-dots { gap: 2px; padding: 2px 3px; }
+}
+@container document-ribbon (max-width: 640px) {
+  .ribbon-group-styles { display: none; }
+  .ribbon-group-clipboard { display: none; }
+  .ribbon-font-select { width: 78px; }
+}
+@container document-ribbon (max-width: 480px) {
+  .ribbon-group-review { display: none; }
+  .ribbon-hi-dots { display: none; }
+  .ribbon-group { padding: 5px 6px 3px; min-height: 68px; }
+}
+
+/* ==========================================================================
+   Live Horizontal Document Ruler (Tracks paper width on window resize!)
+   ========================================================================== */
+.document-ruler {
+  height: 21px;
+  background: #e9edf3;
+  border-top: 1px solid #d8e0ea;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 0 clamp(12px, 4vw, 48px);
+  overflow: hidden;
+  animation: doc-fade-in 200ms ease both;
+}
+.document-ruler-page {
+  position: relative;
+  width: min(var(--doc-paper-width, 820px), calc(100% - 12px));
+  height: 15px;
+  background: #ffffff;
+  border: 1px solid #cfd7e3;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+  box-sizing: border-box;
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ruler-ticks {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  height: 100%;
+  overflow: hidden;
+}
+.ruler-major, .ruler-minor {
+  font-size: 9px;
+  color: #79879a;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.ruler-minor {
+  width: 1px;
+  height: 4px;
+  background: #b8c3d2;
+  margin-bottom: 2px;
+}
+.ruler-marker-left, .ruler-marker-right {
+  position: absolute;
+  font-size: 10px;
+  color: #6b7c93;
+  line-height: 1;
+}
+.ruler-marker-left { left: 10px; top: 0; }
+.ruler-marker-right { right: 10px; bottom: 0; }
+
+/* ==========================================================================
+   A4 White Paper Canvas & Live Formatting Hooks
+   ========================================================================== */
+.app.document-view .reader-container:has(.reader-content) {
+  background: var(--document-workspace);
+}
+.app.document-view .reader-container .reader-content {
+  width: min(var(--doc-paper-width, 820px), calc(100% - clamp(12px, 5vw, 56px)));
+  max-width: var(--doc-paper-width, 820px) !important;
+  min-height: calc(100% - 28px);
+  box-sizing: border-box;
+  margin: 14px auto 24px;
+  padding: clamp(22px, 4.5vw, 48px) var(--doc-side-margin, 42px) !important;
+  background: var(--document-paper);
+  color: var(--document-ink);
+  font-family: var(--doc-font-family, 'Microsoft YaHei', sans-serif) !important;
+  font-size: var(--doc-font-size, 17px) !important;
+  --line-height: var(--doc-line-height, 1.85) !important;
+  --text-align: var(--doc-text-align, left) !important;
+  --text-indent: var(--doc-text-indent, 2em) !important;
+  --reader-bg: var(--document-paper) !important;
+  --reader-text: var(--document-ink) !important;
+  --reader-accent: var(--document-accent) !important;
+  border-radius: 3px;
+  box-shadow:
+    0 0 0 1px rgba(202, 212, 224, 0.9),
+    0 8px 28px -8px rgba(24, 42, 68, 0.14),
+    0 2px 6px rgba(24, 42, 68, 0.06);
+  transition: max-width 220ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+  animation: doc-paper-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.app.document-view .reader-container .reader-content .para,
+.app.document-view .reader-container .reader-content .md-body p {
+  font-weight: var(--doc-font-weight, 400);
+  font-style: var(--doc-font-style, normal);
+  text-decoration: var(--doc-text-decoration, none);
+}
+.app.document-view .reader-container .reader-content .chapter-title {
+  color: var(--document-ink);
+  text-align: left;
+  border-bottom: 1px solid #e6ebf2;
+  padding-bottom: 10px;
+  margin-bottom: 22px;
+}
+
+/* ==========================================================================
+   Word-Style Bottom Status Bar (Always visible in Document View)
+   ========================================================================== */
+.app.document-view .chapter-progress {
+  display: flex !important;
+  height: 32px !important;
+  padding: 0 12px !important;
+  gap: 8px !important;
+  font-size: 11.5px;
+  border-top: 1px solid var(--document-line);
+}
+.app.document-view .chapter-progress .nav-btn {
+  padding: 2px 6px;
+  font-size: 11.5px;
+  height: 22px;
+}
+.app.document-view .chapter-progress .nav-text-btn span {
+  display: none;
+}
+.app.document-view .chapter-progress .progress-slider,
+.app.document-view .chapter-progress [aria-label="切换进度范围"] {
+  display: none !important;
+}
+.app.document-view .doc-status-right {
+  margin-left: auto;
+}
+.document-status-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.doc-status-chip {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--document-ink);
+  padding: 2px 6px;
+  font: 500 11.5px/1.2 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+}
+.doc-status-chip:hover { background: #e2e9f3; color: var(--document-accent); }
+.doc-status-meta {
+  color: #5b6a7d;
+  white-space: nowrap;
+}
+.doc-status-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.doc-status-icon {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #4c5b6e;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.doc-status-icon:hover, .doc-status-icon.active {
+  background: #dfe8f6;
+  color: var(--document-accent);
+}
+.doc-zoom-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--document-line);
+}
+.doc-zoom-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #465568;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.doc-zoom-btn:hover { background: #e1e9f4; color: var(--document-accent); }
+.doc-zoom-slider {
+  width: 68px;
+  height: 3px;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 999px;
+  background: #c5d1e0;
+  outline: none;
+  cursor: pointer;
+}
+.doc-zoom-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--document-accent);
+  cursor: pointer;
+}
+.doc-zoom-pct {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #465568;
+  font: 500 11px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 4px;
+  min-width: 36px;
+  cursor: pointer;
+}
+.doc-zoom-pct:hover { background: #e1e9f4; color: var(--document-accent); }
+
+/* Settings Card */
+.document-view-settings {
+  padding: 12px 14px;
+  margin: 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--rail);
+}
+.document-view-settings .interaction-toggle { margin: 0; padding: 0; }
+.document-view-settings p { margin: 6px 0 0; }
+.document-view-key { font-size: 12px; color: var(--subtle-text); }
+
+/* Animations */
+@keyframes doc-ribbon-enter {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes doc-panel-swap {
+  from { opacity: 0.4; transform: translateX(8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes doc-tab-bar {
+  from { transform: scaleX(0.35); opacity: 0.2; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+@keyframes doc-paper-in {
+  from { opacity: 0.65; transform: translateY(8px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes doc-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 720px) {
+  .doc-autosave-label, .doc-status-lang, .doc-title-search { display: none; }
+}
+@media (max-width: 580px) {
+  .doc-zoom-slider, .doc-status-meta { display: none; }
+  .document-view .toolbar [data-suite-id="编码"],
+  .document-view .toolbar [data-suite-id="关于"] { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .document-ribbon, .ribbon-panel, .ribbon-tab-btn.ribbon-tab-current::after,
+  .app.document-view .reader-container .reader-content, .document-ruler, .doc-titlebar-chrome {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+
+/* ==========================================================================
+   Word Ribbon Quick Disguise Pills & Settings Controls
+   ========================================================================== */
+.ribbon-tabs-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 2px;
+}
+.ribbon-quick-pill {
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid #cbd7e6;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #36475c;
+  font: 500 11.5px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.ribbon-quick-pill:hover {
+  background: #edf3fc;
+  border-color: #9ebce6;
+  color: #185abd;
+}
+.ribbon-decoy-pill.active {
+  background: #185abd;
+  border-color: #185abd;
+  color: #ffffff;
+}
+.doc-status-chip.active {
+  background: #dbe8fa;
+  color: var(--document-accent);
+  font-weight: 600;
+}
+
+.disguise-settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.disguise-skin-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.12);
+}
+.disguise-skin-switch button {
+  padding: 4px 11px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  font-size: 12px !important;
+  cursor: pointer;
+  opacity: 0.78;
+}
+.disguise-skin-switch button.active {
+  background: var(--reader-accent, #3370ff) !important;
+  color: #ffffff !important;
+  opacity: 1;
+  font-weight: 600;
+}
+.disguise-decoy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.disguise-key-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.disguise-key-box input {
+  width: 118px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg, transparent);
+  color: inherit;
+  text-align: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   Feishu Docs (飞书文档) High-Fidelity Skin
+   ========================================================================== */
+.app.document-view.disguise-feishu {
+  --document-workspace: #ffffff;
+  --document-paper: #ffffff;
+  --document-ink: var(--doc-ink-live, #1f2329);
+  --document-chrome: #ffffff;
+  --document-line: #e5e6eb;
+  --document-accent: #3370ff;
+  --document-accent-soft: #eff4ff;
+}
+
+.app.document-view.disguise-feishu .titlebar {
+  height: 44px !important;
+  background: #ffffff !important;
+  color: #1f2329 !important;
+  border-bottom: 1px solid #eceef2 !important;
+  padding: 0 6px 0 12px;
+}
+.app.document-view.disguise-feishu .titlebar .win-btn {
+  color: #4e5969 !important;
+}
+.app.document-view.disguise-feishu .titlebar .win-btn:hover {
+  background: #f2f3f5 !important;
+  color: #1f2329 !important;
+}
+.app.document-view.disguise-feishu .titlebar .win-btn.close:hover {
+  background: #f54a45 !important;
+  color: #ffffff !important;
+}
+
+.feishu-titlebar-chrome {
+  justify-content: space-between;
+  gap: 12px;
+  font-family: "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+}
+.feishu-tb-left,
+.feishu-tb-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.feishu-doc-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #edf3ff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.feishu-breadcrumb-parent {
+  font-size: 12.5px;
+  color: #646a73;
+  white-space: nowrap;
+}
+.feishu-breadcrumb-sep {
+  color: #bbbfc4;
+  font-size: 12px;
+}
+.feishu-title-btn {
+  max-width: 280px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #1f2329;
+  font: 600 13px/1.2 "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.feishu-title-btn:hover {
+  background: #f2f3f5;
+}
+.feishu-cloud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #8f959e;
+  font: 400 11.5px/1 "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.feishu-cloud-pill:hover {
+  background: #f2f3f5;
+  color: #4e5969;
+}
+.feishu-cloud-pill.saved {
+  color: #00b42a;
+}
+
+.feishu-avatars {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 2px;
+}
+.feishu-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #ffffff;
+  border: 1.5px solid #ffffff;
+  margin-left: -5px;
+}
+.feishu-avatar:first-child { margin-left: 0; }
+.feishu-avatar.av-1 { background: #3370ff; }
+.feishu-avatar.av-2 { background: #00b42a; }
+.feishu-avatar.av-3 { background: #7b61ff; }
+
+.feishu-share-btn {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #3370ff;
+  color: #ffffff;
+  font: 500 12px/1 "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease;
+}
+.feishu-share-btn:hover {
+  background: #245bdb;
+}
+.feishu-tb-pill {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #dee0e3;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1f2329;
+  font: 500 11.5px/1 "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.feishu-tb-pill:hover {
+  background: #f2f3f5;
+  border-color: #c9cdd4;
+}
+.feishu-tb-pill.active {
+  background: #eff4ff;
+  border-color: #3370ff;
+  color: #3370ff;
+}
+
+/* Feishu single-row sleek formatting toolbar */
+.feishu-toolbar {
+  background: #ffffff !important;
+  border-bottom: 1px solid #eceef2 !important;
+  padding: 5px 14px;
+}
+.feishu-toolbar-inner {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.feishu-toolbar-inner::-webkit-scrollbar { display: none; }
+.feishu-sep {
+  width: 1px;
+  height: 16px;
+  background: #e5e6eb;
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+.feishu-tool-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #1f2329;
+  font: 500 12.5px/1 "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.feishu-tool-btn:hover {
+  background: #f2f3f5;
+}
+.feishu-tool-btn.on {
+  background: #e8f0ff;
+  color: #3370ff;
+}
+.feishu-select {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #1f2329;
+  font: 12px/1 "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  cursor: pointer;
+  outline: none;
+}
+.feishu-select:hover, .feishu-select:focus {
+  background: #f2f3f5;
+  border-color: #dee0e3;
+}
+.feishu-style-select { width: 78px; }
+.feishu-font-select { width: 92px; }
+.feishu-size-select { width: 48px; }
+.feishu-toolbar-spacer { flex: 1; min-width: 8px; }
+.feishu-action-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #e5e6eb;
+  border-radius: 6px;
+  background: #f7f8fa;
+  color: #4e5969;
+  font: 500 11.5px/1 "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.feishu-action-chip:hover {
+  background: #eff4ff;
+  border-color: #c2d4ff;
+  color: #3370ff;
+}
+.feishu-decoy-chip.active {
+  background: #3370ff;
+  border-color: #3370ff;
+  color: #ffffff;
+}
+
+/* Feishu clean white document canvas */
+.app.document-view.disguise-feishu .reader-container:has(.reader-content),
+.app.document-view.disguise-feishu .reader-container {
+  background: #ffffff;
+}
+.app.document-view.disguise-feishu .reader-container .reader-content {
+  margin: 0 auto 36px;
+  padding: clamp(26px, 4vw, 44px) var(--doc-side-margin, 44px) !important;
+  border-radius: 0;
+  box-shadow: none !important;
+  background: #ffffff;
+}
+.app.document-view.disguise-feishu .reader-container .reader-content .chapter-title {
+  font-size: 1.55em;
+  font-weight: 700;
+  color: #1f2329;
+  border-bottom: 1px solid #f0f1f5;
+  padding-bottom: 14px;
+  margin-bottom: 24px;
+}
+.app.document-view.disguise-feishu .chapter-progress {
+  background: #ffffff !important;
+  border-top: 1px solid #f0f1f5 !important;
+  color: #8f959e !important;
+}
+
+/* ==========================================================================
+   One-Click Disguise Decoy Work Sheet (Instant Swap Overlay)
+   ========================================================================== */
+.app.disguise-decoy .reader-container > :not(.disguise-decoy-sheet) {
+  display: none !important;
+}
+.app.disguise-decoy .main-body .toolbar,
+.app.disguise-decoy .reader-header,
+.app.disguise-decoy .reader-footer {
+  display: none !important;
+}
+
+.disguise-decoy-sheet {
+  width: 100%;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 16px clamp(12px, 4vw, 48px) 36px;
+  background: var(--document-workspace, #e9edf3);
+  color: var(--document-ink, #1f2329);
+  user-select: text;
+}
+.disguise-decoy-sheet.is-feishu {
+  background: #ffffff;
+  padding-top: 24px;
+}
+.disguise-decoy-paper {
+  width: min(var(--doc-paper-width, 820px), 100%);
+  min-height: calc(100vh - 180px);
+  margin: 0 auto;
+  padding: clamp(24px, 4.5vw, 48px) var(--doc-side-margin, 44px);
+  box-sizing: border-box;
+  background: #ffffff;
+  border-radius: 3px;
+  box-shadow:
+    0 0 0 1px rgba(202, 212, 224, 0.9),
+    0 8px 28px -8px rgba(24, 42, 68, 0.14);
+  font-family: var(--doc-font-family, "PingFang SC", "Microsoft YaHei UI", sans-serif);
+  font-size: var(--doc-font-size, 16px);
+  line-height: var(--doc-line-height, 1.8);
+  color: var(--document-ink, #1f2329);
+}
+.disguise-decoy-sheet.is-feishu .disguise-decoy-paper {
+  box-shadow: none;
+  border-radius: 0;
+  padding-top: 12px;
+}
+.feishu-doc-header {
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #f0f1f5;
+}
+.feishu-doc-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.feishu-doc-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #eff4ff;
+  color: #3370ff;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.feishu-doc-meta-inline {
+  font-size: 12px;
+  color: #8f959e;
+}
+.word-doc-header {
+  margin-bottom: 22px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e4eaf2;
+}
+.decoy-doc-title {
+  margin: 0;
+  font-size: 1.65em;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #1f2329;
+}
+.word-doc-meta {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: #6b778c;
+}
+.decoy-h1, .decoy-h2, .decoy-h3 {
+  margin: 22px 0 10px;
+  font-weight: 700;
+  color: #1f2329;
+}
+.decoy-h2 {
+  font-size: 1.2em;
+  padding-left: 10px;
+  border-left: 3px solid var(--document-accent, #3370ff);
+}
+.decoy-h3 { font-size: 1.08em; }
+.decoy-para {
+  margin: 0 0 12px;
+  text-align: var(--doc-text-align, left);
+  text-indent: var(--doc-text-indent, 0);
+}
+.disguise-decoy-sheet.is-feishu .decoy-para {
+  text-indent: 0;
+}
+.decoy-list {
+  margin: 6px 0 14px;
+  padding-left: 22px;
+}
+.decoy-list li {
+  margin-bottom: 6px;
+}
+
+/* Disguise Editor Modal */
+.disguise-editor-card {
+  width: min(680px, 94vw) !important;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+.disguise-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+  overflow-y: auto;
+}
+.disguise-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.disguise-editor-label {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 64px;
+}
+.disguise-skin-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.disguise-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.disguise-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg, transparent);
+  color: inherit;
+  font: 13.5px/1.65 "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  resize: vertical;
+}
+.disguise-editor-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+}
+.disguise-editor-hint {
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+@media (max-width: 780px) {
+  .feishu-breadcrumb-parent,
+  .feishu-breadcrumb-sep,
+  .feishu-avatars,
+  .feishu-cloud-pill span { display: none; }
+}

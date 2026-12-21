@@ -1,0 +1,89 @@
+.toolbar .ebook-open-icon { color: var(--tb-text) }
+.toolbar .ebook-mode-toggle {
+  display: inline-flex; flex: none; align-items: center; gap: 5px;
+  margin-inline-start: 6px; padding: 3px 7px; border: 1px solid var(--btn-border);
+  border-radius: 6px; font: inherit; font-size: 11px; white-space: nowrap; color: var(--tb-text);
+}
+.ebook-mode-toggle span[aria-hidden] { color: var(--reader-accent) }
+.ebook-mode-toggle:disabled { opacity: .6; cursor: progress }
+.home-intro .ebook-home-open { margin: 6px 0 0 6px }
+.ebook-content :where(img) { display: block; max-width: 100%; height: auto; margin: 1em auto }
+.ebook-content img[data-ebook-image]:not([src]) { min-height: 1em }
+.ebook-content { overflow-wrap: anywhere }
+.ebook-section-pending { display: block; margin: 1.5em auto; color: var(--panel-sub); font-size: .85em }
+.txt-paragraph-block {
+  display: flow-root; content-visibility: auto;
+  contain-intrinsic-block-size: auto calc(var(--txt-lines) * var(--line-height,1.9) * 1em + var(--txt-count) * var(--para-gap,22px));
+}
+.txt-paragraph-block .para {
+  text-indent: var(--text-indent,2em); margin: 0 0 var(--para-gap,22px);
+  text-align: var(--text-align,left); letter-spacing: var(--letter-spacing,0px);
+  line-height: var(--line-height,1.9); word-break: break-all;
+}
+.ebook-image-fallback {
+  display: inline-block; padding: .15em .55em; border: 1px solid var(--border);
+  border-radius: 6px; color: var(--panel-sub); font-size: .8em; text-indent: 0;
+}
+.ebook-content.ebook-uniform {
+  line-height: var(--line-height,1.9); letter-spacing: var(--letter-spacing,0px);
+  text-align: var(--text-align,left);
+}
+.ebook-content.ebook-uniform :where(p) {
+  margin: 0 0 var(--para-gap,22px); text-indent: var(--text-indent,2em);
+}
+.ebook-content.ebook-uniform :where(h1,h2,h3,h4,h5,h6) {
+  font: inherit; font-weight: 650; margin: 0 0 var(--para-gap,22px);
+}
+.ebook-content.ebook-uniform :where(blockquote,dl,ol,ul,pre) {
+  margin-block: 0 var(--para-gap,22px);
+}
+.ebook-content.ebook-uniform :where(blockquote) { margin-inline: 1em; color: inherit }
+.ebook-content.ebook-uniform :where(small) { font-size: inherit }
+.ebook-content :where(table) { display: block; max-width: 100%; overflow: auto }
+.ebook-content :where(pre) { overflow: auto }
+.ebook-content :where([data-ebook-link]) { color: var(--reader-accent); text-decoration: underline; text-underline-offset: .17em }
+.ebook-content .ebook-note-reference {
+  font-size: .72em; line-height: 1; vertical-align: super; font-weight: 550;
+  margin-inline: .1em; text-underline-offset: .12em;
+}
+.ebook-content sup .ebook-note-reference { font-size: inherit; vertical-align: baseline }
+.ebook-content .ebook-note-reference img {
+  display: inline-block; width: auto; height: 1em; max-width: 1.3em; max-height: 1em;
+  object-fit: contain; vertical-align: -.12em; margin: 0;
+}
+.ebook-content .ebook-note-reference :is(div,p,figure,picture) { display: inline; margin: 0; padding: 0 }
+.ebook-content .ebook-note-body { font-size: .84em; line-height: 1.55 }
+.ebook-content .ebook-note-body :is(h1,h2,h3,h4,h5,h6) { font-size: 1em; margin: .4em 0 }
+.sidebar .chapter-item[data-ebook-toc=true] { padding-left: calc(12px + min(5,var(--ebook-toc-depth,0))*12px) }
+.sidebar .chapter-item.ebook-toc-group { cursor: default; font-weight: 650 }
+.sidebar .chapter-item.ebook-toc-group:hover { background: transparent }
+.ebook-note-dialog {
+  margin: auto; width: min(420px,calc(100% - 24px)); max-height: 56vh; padding: 0;
+  border: 1px solid var(--btn-border); border-radius: 12px;
+  background: var(--panel-bg); color: var(--panel-text); box-shadow: 0 14px 55px #0004;
+  font: 13px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;
+}
+.ebook-note-dialog::backdrop { background: #0005 }
+.ebook-note-dialog header {
+  position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 7px 12px;
+  border-bottom: 1px solid var(--border); background: var(--panel-bg);
+}
+.ebook-note-dialog h2 { margin: 0; font-size: 14px }
+.ebook-note-dialog button {
+  padding: 0 7px; color: inherit; background: transparent;
+  border: 1px solid var(--btn-border); border-radius: 6px; cursor: pointer; font: inherit;
+}
+.ebook-note-content { padding: 10px 13px 13px; line-height: 1.5; overflow-wrap: anywhere }
+.ebook-note-content :is(h1,h2,h3,h4,h5,h6) { font-size: 1.04em; margin: 0 0 .45em }
+.ebook-note-content p { margin: 0 0 .7em }
+.ebook-note-content img { max-width: 100%; max-height: 180px; object-fit: contain }
+.ebook-storage-panel h3 { display: block; margin: 0 0 8px }
+.ebook-storage-panel + .ebook-storage-panel { margin-top: 24px }
+.ebook-storage-location { padding: 10px; border: 1px solid var(--border); background: var(--rail); border-radius: 8px; overflow-wrap: anywhere }
+.ebook-layout-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+}
+.ebook-layout-toggle small { display: block; margin-top: 4px; color: var(--subtle-text); line-height: 1.5 }
+.ebook-layout-toggle input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--reader-accent) }
+.sidebar .ebook-repair { margin: 5px 0 8px; width: 100%; text-align: center }

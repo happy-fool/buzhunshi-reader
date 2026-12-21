@@ -1,0 +1,1444 @@
+/* ==========================================================================
+   不准时阅读 v36 — Frontend Interface & Motion Polish
+   Layered cleanly atop existing stylesheets while preserving layout metrics
+   and full compatibility across all built-in, custom, and document themes.
+   ========================================================================== */
+
+:root {
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 340ms;
+}
+
+/* Built-in Theme: 竹韵宣纸 (Bamboo Moss Ink & Antique Rice Paper) */
+.theme-mossink,
+.theme-mossink[data-v-f3a9d75d],
+.app.theme-mossink {
+  --tb-bg: #dcd5c0;
+  --tb-text: #4d5639;
+  --toolbar-bg: #e0d9c5;
+  --reader-bg: #e5decb;
+  --reader-text: #555e40;
+  --reader-accent: #4b5e39;
+  --panel-bg: #ede7d8;
+  --panel-text: #4d5639;
+  --panel-sub: #74785e;
+  --border: #cfc8b6;
+  --hover-bg: rgba(77, 86, 57, 0.08);
+  --btn-bg: #f1ecdf;
+  --btn-border: #cbc4b0;
+  --slider-bg: #d1cab6;
+}
+.app.theme-mossink:not(.document-view) .reader-container:has(.reader-content) {
+  box-shadow: none;
+}
+
+/* Built-in Theme: Gruvbox 浅色 (Official Gruvbox Light) */
+.theme-gruvboxlight,
+.theme-gruvboxlight[data-v-f3a9d75d],
+.app.theme-gruvboxlight {
+  --tb-bg: #ebdbb2;
+  --tb-text: #3c3836;
+  --toolbar-bg: #f2e5bc;
+  --reader-bg: #fbf1c7;
+  --reader-text: #3c3836;
+  --reader-accent: #af3a03;
+  --panel-bg: #f2e5bc;
+  --panel-text: #3c3836;
+  --panel-sub: #7c6f64;
+  --border: #d5c4a1;
+  --hover-bg: rgba(60, 56, 54, 0.08);
+  --btn-bg: #f9f5d7;
+  --btn-border: #bdae93;
+  --slider-bg: #d5c4a1;
+}
+
+/* Built-in Theme: Gruvbox 深色 (Official Gruvbox Dark) */
+.theme-gruvboxdark,
+.theme-gruvboxdark[data-v-f3a9d75d],
+.app.theme-gruvboxdark {
+  --tb-bg: #1d2021;
+  --tb-text: #ebdbb2;
+  --toolbar-bg: #32302f;
+  --reader-bg: #282828;
+  --reader-text: #ebdbb2;
+  --reader-accent: #d79921;
+  --panel-bg: #32302f;
+  --panel-text: #ebdbb2;
+  --panel-sub: #a89984;
+  --border: #504945;
+  --hover-bg: rgba(235, 219, 178, 0.08);
+  --btn-bg: #3c3836;
+  --btn-border: #665c54;
+  --slider-bg: #504945;
+}
+
+/* Smooth theme transitions without impacting scroll or page-turn overlays */
+.app,
+.titlebar,
+.main-body .toolbar,
+.main-body .sidebar,
+.main-body .chapter-progress,
+.reader-container,
+.reader-information {
+  transition:
+    background-color var(--dur-slow) var(--ease-smooth),
+    color var(--dur-slow) var(--ease-smooth),
+    border-color var(--dur-slow) var(--ease-smooth);
+}
+
+.app.is-turning .reader-container,
+.app.is-turning .reader-content {
+  transition: none !important;
+}
+
+/* Refined theme-adaptive scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--panel-text, #666) 20%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  transition: background-color var(--dur-fast) ease;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--panel-text, #666) 38%, transparent);
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+/* Subtle top reading progress hairline */
+.content-area {
+  position: relative;
+}
+.content-area[data-reading="true"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 105;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--reader-accent) 0%,
+    color-mix(in srgb, var(--reader-accent) 72%, #fff) var(--read-progress, 0%),
+    transparent var(--read-progress, 0%)
+  );
+  opacity: 0.72;
+  transition: opacity var(--dur-base) var(--ease-smooth);
+}
+.content-area[data-reading="true"]:has(.toolbar:not(.hidden))::after {
+  top: 46px;
+}
+.app.document-view .content-area[data-reading="true"]::after {
+  opacity: 0;
+}
+
+/* ==========================================================================
+   Titlebar & Toolbar Chrome
+   ========================================================================== */
+.titlebar {
+  height: 36px !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+.titlebar .titlebar-text {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.titlebar .win-btn {
+  width: 38px;
+  height: 26px;
+  border-radius: 6px;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-spring);
+}
+.titlebar .win-btn:active {
+  transform: scale(0.92);
+}
+
+.main-body .toolbar {
+  height: 46px;
+  padding: 0 14px;
+  box-shadow:
+    inset 0 -1px var(--border),
+    0 4px 18px -12px color-mix(in srgb, var(--panel-text) 24%, transparent);
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    opacity var(--dur-base) var(--ease-smooth),
+    background-color var(--dur-slow) var(--ease-smooth),
+    border-color var(--dur-slow) var(--ease-smooth);
+}
+/* Blend toolbar seamlessly into the Home canvas to eliminate the pale top strip */
+.app:has(.reader-home) .main-body .toolbar {
+  height: 40px;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-bottom-color: transparent !important;
+}
+.main-body .toolbar.hidden {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.toolbar .book-title {
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  padding-inline: 2px;
+}
+
+.toolbar .icon-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  transition:
+    background-color var(--dur-fast) var(--ease-smooth),
+    color var(--dur-fast) var(--ease-smooth),
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-smooth);
+}
+.toolbar .icon-btn:hover {
+  background: color-mix(in srgb, var(--panel-text) 8%, transparent);
+  transform: translateY(-0.5px);
+}
+.toolbar .icon-btn:active {
+  transform: scale(0.91);
+  background: color-mix(in srgb, var(--panel-text) 13%, transparent);
+}
+.toolbar .icon-btn svg {
+  transition: transform var(--dur-fast) var(--ease-spring), color var(--dur-fast) ease;
+}
+.toolbar .icon-btn:hover svg {
+  transform: scale(1.06);
+}
+.toolbar .icon-btn:is([aria-pressed="true"], [aria-expanded="true"], .active) {
+  background: transparent;
+  color: var(--tb-text);
+}
+.toolbar .icon-btn:is([aria-pressed="true"], [aria-expanded="true"], .active)::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  left: auto;
+  width: 4px;
+  height: 4px;
+  transform: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--reader-accent) 70%, var(--tb-text));
+  opacity: 0.82;
+  animation: none;
+}
+
+.toolbar .encoding-tag,
+.toolbar .ebook-mode-toggle {
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-spring);
+}
+.toolbar .encoding-tag:hover,
+.toolbar .ebook-mode-toggle:hover {
+  border-color: color-mix(in srgb, var(--reader-accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--reader-accent) 10%, transparent);
+  transform: translateY(-0.5px);
+}
+.toolbar .encoding-tag:active,
+.toolbar .ebook-mode-toggle:active {
+  transform: scale(0.95);
+}
+
+/* Autoscroll popover */
+.autoscroll-menu {
+  border: 1px solid var(--border);
+  border-radius: 12px !important;
+  box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.22), 0 0 0 1px color-mix(in srgb, var(--panel-text) 5%, transparent) !important;
+  animation: ui-pop-down var(--dur-fast) var(--ease-spring) both;
+  transform-origin: top right;
+}
+
+/* ==========================================================================
+   Home Screen (Editorial Bookcase)
+   ========================================================================== */
+.reader-container .reader-home {
+  --home-line: color-mix(in srgb, var(--panel-text) 11%, var(--panel-bg));
+  --home-soft: color-mix(in srgb, var(--reader-accent) 9%, var(--panel-bg));
+  --home-card-shadow:
+    0 1px 2px color-mix(in srgb, var(--panel-text) 6%, transparent),
+    0 10px 30px -16px color-mix(in srgb, var(--panel-text) 16%, transparent);
+  --home-card-shadow-hover:
+    0 2px 6px color-mix(in srgb, var(--panel-text) 8%, transparent),
+    0 16px 36px -14px color-mix(in srgb, var(--panel-text) 22%, transparent);
+}
+
+.home-intro,
+.home-resume {
+  position: relative;
+  border-radius: 20px;
+  border: 1px solid var(--home-line);
+  box-shadow:
+    var(--home-card-shadow),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 36%, transparent);
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    box-shadow var(--dur-base) var(--ease-smooth),
+    border-color var(--dur-base) var(--ease-smooth);
+}
+.home-intro {
+  background:
+    radial-gradient(120% 100% at 100% 0%, color-mix(in srgb, var(--reader-accent) 13%, transparent), transparent 65%),
+    radial-gradient(80% 90% at 0% 100%, color-mix(in srgb, var(--reader-accent) 6%, transparent), transparent 60%),
+    var(--panel-bg);
+}
+.home-resume {
+  background:
+    radial-gradient(90% 100% at 0% 50%, color-mix(in srgb, var(--reader-accent) 8%, transparent), transparent 70%),
+    var(--panel-bg);
+}
+.home-resume:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--reader-accent) 32%, var(--home-line));
+  box-shadow:
+    var(--home-card-shadow-hover),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 42%, transparent);
+}
+
+.home-brand {
+  border-radius: 14px;
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--reader-accent) 52%, transparent);
+  transition: transform var(--dur-base) var(--ease-pop), box-shadow var(--dur-slow) var(--ease-smooth);
+}
+
+/* Theme-reactive brand icon (Titlebar, Home, About) & harmonized toolbar icons */
+.theme-brand {
+  display: block;
+  overflow: visible;
+}
+.theme-brand .brand-bg {
+  fill: var(--reader-accent);
+  transition: fill var(--dur-slow) var(--ease-smooth);
+}
+.theme-brand .brand-sheen {
+  fill: rgba(255, 255, 255, 0.16);
+}
+.theme-brand .brand-page {
+  fill: color-mix(in srgb, var(--panel-bg, #ffffff) 90%, #ffffff);
+  transition: fill var(--dur-slow) var(--ease-smooth);
+}
+.theme-brand .brand-ribbon {
+  fill: color-mix(in srgb, var(--reader-accent) 60%, #000000);
+  transition: fill var(--dur-slow) var(--ease-smooth);
+}
+.app.theme-greenterm .theme-brand .brand-page,
+.app.theme-blueterm .theme-brand .brand-page {
+  fill: #0b1114;
+}
+.app.theme-greenterm .theme-brand .brand-ribbon,
+.app.theme-blueterm .theme-brand .brand-ribbon {
+  fill: color-mix(in srgb, var(--reader-accent) 76%, #ffffff);
+}
+.toolbar .icon-btn svg {
+  color: color-mix(in srgb, var(--tb-text) 84%, var(--reader-accent));
+}
+.home-intro:hover .home-brand {
+  transform: translateY(-2px) rotate(-2deg);
+}
+
+.reader-home .home-intro h1 {
+  letter-spacing: 0.015em;
+  font-weight: 750;
+}
+
+.home-primary,
+.home-secondary {
+  border-radius: 10px;
+  min-height: 38px;
+  padding: 7px 15px;
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-base) var(--ease-smooth),
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    filter var(--dur-fast) ease;
+}
+.home-primary {
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--panel-text) 55%, transparent);
+}
+.home-primary:hover {
+  transform: translateY(-1.5px);
+  filter: brightness(1.07);
+  box-shadow: 0 10px 22px -8px color-mix(in srgb, var(--panel-text) 60%, transparent);
+}
+.home-secondary:hover {
+  transform: translateY(-1.5px);
+  background: color-mix(in srgb, var(--reader-accent) 14%, var(--panel-bg));
+  border-color: color-mix(in srgb, var(--reader-accent) 38%, var(--home-line));
+  box-shadow: 0 6px 16px -10px color-mix(in srgb, var(--panel-text) 25%, transparent);
+}
+.home-primary:active,
+.home-secondary:active {
+  transform: translateY(0.5px) scale(0.97) !important;
+}
+
+/* Physical book-spine cover aesthetic */
+.home-cover {
+  position: relative;
+  border-radius: 4px 10px 10px 4px;
+  box-shadow:
+    inset 4px 0 0 rgba(0, 0, 0, 0.14),
+    inset 6px 0 2px rgba(255, 255, 255, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 6px 14px -6px rgba(0, 0, 0, 0.28);
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    box-shadow var(--dur-base) var(--ease-smooth);
+  overflow: hidden;
+}
+.home-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.28) 0%, transparent 45%, rgba(0, 0, 0, 0.06) 100%);
+  pointer-events: none;
+}
+.home-resume:hover > .home-cover {
+  transform: translateY(-3px) rotate(-1.5deg) scale(1.02);
+  box-shadow:
+    inset 4px 0 0 rgba(0, 0, 0, 0.14),
+    inset 6px 0 2px rgba(255, 255, 255, 0.28),
+    0 14px 24px -10px rgba(0, 0, 0, 0.35);
+}
+.home-book:hover .home-cover {
+  transform: translateY(-1.5px) rotate(-1.5deg);
+}
+
+/* Custom sleek progress bar in Resume card */
+.home-progress {
+  gap: 8px;
+  margin: -4px 0 15px;
+}
+.home-progress progress {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 124px;
+  max-width: 136px;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: none;
+  background: color-mix(in srgb, var(--panel-text) 12%, transparent);
+}
+.home-progress progress::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--panel-text) 12%, transparent);
+  border-radius: 999px;
+}
+.home-progress progress::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--reader-accent), color-mix(in srgb, var(--reader-accent) 72%, #fff));
+  border-radius: 999px;
+  transition: width var(--dur-slow) var(--ease-spring);
+}
+.home-progress span {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--reader-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Home recent list & controls */
+.home-search {
+  border-radius: 9px;
+  padding: 7px 11px;
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease,
+    max-width var(--dur-base) var(--ease-spring);
+}
+.home-search:focus {
+  outline: none;
+  max-width: 210px;
+  border-color: var(--reader-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--reader-accent) 18%, transparent);
+}
+.home-view {
+  border-radius: 9px;
+  padding: 3px;
+  gap: 3px;
+}
+.home-view button {
+  border-radius: 6px;
+  padding: 5px 10px;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.home-view button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--reader-accent) 16%, var(--panel-bg));
+  color: var(--panel-text);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--panel-text) 12%, transparent);
+}
+.home-clear {
+  border-radius: 9px;
+  padding: 6px 11px;
+}
+.home-clear:hover {
+  border-color: color-mix(in srgb, #d94848 45%, var(--home-line));
+  color: #cf3c3c;
+  background: color-mix(in srgb, #d94848 10%, var(--panel-bg));
+}
+
+.home-books {
+  gap: 9px;
+}
+.home-book {
+  border-radius: 13px;
+  border: 1px solid var(--home-line);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--panel-text) 5%, transparent);
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    box-shadow var(--dur-base) var(--ease-smooth),
+    border-color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease;
+}
+.home-book:hover {
+  transform: translateY(-2px);
+  background: color-mix(in srgb, var(--reader-accent) 5%, var(--panel-bg));
+  border-color: color-mix(in srgb, var(--reader-accent) 34%, var(--home-line));
+  box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--panel-text) 24%, transparent);
+}
+.home-book:active {
+  transform: translateY(0) scale(0.992);
+}
+.home-book-open {
+  padding: 10px 12px;
+  gap: 12px;
+}
+.home-remove {
+  opacity: 0.35;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-spring);
+}
+.home-book:hover .home-remove,
+.home-book:focus-within .home-remove {
+  opacity: 1;
+}
+.home-remove:hover {
+  background: color-mix(in srgb, #d94848 14%, transparent) !important;
+  color: #cf3c3c;
+  transform: scale(1.08);
+}
+
+/* ==========================================================================
+   Sidebar (TOC / Shelf / Bookmarks) + Document View Harmony Fix
+   ========================================================================== */
+.main-body .sidebar {
+  box-shadow: 1px 0 0 var(--border), 6px 0 24px -16px rgba(0, 0, 0, 0.16);
+}
+.sidebar .sidebar-tabs {
+  padding: 10px 10px 0;
+  gap: 4px;
+}
+.sidebar .sidebar-tabs .tab {
+  position: relative;
+  border-radius: 8px 8px 0 0;
+  padding: 9px 6px;
+  font-weight: 500;
+  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+.sidebar .sidebar-tabs .tab:hover {
+  color: var(--panel-text);
+  background: color-mix(in srgb, var(--panel-text) 5%, transparent);
+}
+.sidebar .sidebar-tabs .tab.active {
+  font-weight: 650;
+  border-bottom-color: var(--reader-accent);
+}
+
+.sidebar .search-input {
+  border-radius: 9px;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+.sidebar .search-input:focus {
+  border-color: var(--reader-accent);
+  background: var(--panel-bg);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--reader-accent) 18%, transparent);
+}
+
+.sidebar .chapter-item {
+  border-radius: 9px;
+  transition:
+    background-color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.sidebar .chapter-item:hover:not(.ebook-toc-group) {
+  background: color-mix(in srgb, var(--panel-text) 6%, transparent);
+  transform: translateX(2px);
+}
+.sidebar .chapter-item.active {
+  background: color-mix(in srgb, var(--reader-accent) 14%, var(--panel-bg));
+  box-shadow: inset 3px 0 0 var(--reader-accent);
+}
+.sidebar .chapter-item .v10-fold {
+  border-radius: 6px;
+  transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur-fast) ease;
+}
+.sidebar .chapter-item[data-fold="yes"] .v10-fold {
+  transform: rotate(-90deg);
+}
+
+.sidebar .shelf-item {
+  border-radius: 10px;
+  transition: background-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-spring);
+}
+.sidebar .shelf-item:hover {
+  transform: translateX(2px);
+}
+.sidebar-bookmark-add {
+  border-radius: 9px;
+  font-weight: 600;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-spring);
+}
+.sidebar-bookmark-add:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--reader-accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--reader-accent) 10%, var(--btn-bg));
+  transform: translateY(-1px);
+}
+.sidebar-bookmark-add:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.sidebar-bookmark-list button {
+  border-radius: 9px;
+  transition: background-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-spring);
+}
+.sidebar-bookmark-list .sidebar-bookmark-jump:hover {
+  transform: translateX(2px);
+}
+
+/* Fix Document View sidebar & chrome contrast clash when underlying theme is dark */
+.app.document-view .main-body .sidebar,
+.app.document-view .chapter-progress {
+  --panel-bg: var(--document-chrome);
+  --panel-text: var(--document-ink);
+  --panel-sub: #5c6b7d;
+  --border: var(--document-line);
+  --hover-bg: #e4eaf2;
+  --btn-bg: #ffffff;
+  --btn-border: #ccd6e2;
+  --reader-accent: var(--document-accent);
+}
+.app.document-view .main-body .sidebar {
+  background: var(--document-chrome);
+  color: var(--document-ink);
+  border-right-color: var(--document-line);
+}
+.app.document-view .reader-container .reader-content {
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px var(--document-line),
+    0 6px 24px -6px rgba(29, 44, 64, 0.14),
+    0 1px 3px rgba(29, 44, 64, 0.08);
+}
+.app.document-view .document-ribbon {
+  animation: ui-ribbon-in var(--dur-base) var(--ease-spring) both;
+}
+
+/* ==========================================================================
+   Bottom Chapter Progress Bar
+   ========================================================================== */
+.main-body .chapter-progress {
+  height: 42px;
+  padding: 0 16px;
+  gap: 12px;
+  box-shadow: inset 0 1px 0 var(--border);
+}
+.chapter-progress .nav-btn {
+  border-radius: 8px;
+  padding: 5px 11px;
+  font-weight: 500;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-spring);
+}
+.chapter-progress .nav-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--panel-text) 7%, transparent);
+  border-color: color-mix(in srgb, var(--border) 95%, transparent);
+  color: var(--panel-text);
+  transform: translateY(-0.5px);
+}
+.chapter-progress .nav-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.chapter-progress [aria-label="切换进度范围"] {
+  border-radius: 999px;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--reader-accent) 9%, transparent);
+}
+.chapter-progress [aria-label="切换进度范围"]:hover {
+  border-color: color-mix(in srgb, var(--reader-accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--reader-accent) 16%, transparent);
+}
+
+.chapter-progress .progress-slider {
+  height: 4px;
+  border-radius: 999px;
+  transition: height var(--dur-fast) var(--ease-spring);
+}
+.chapter-progress .progress-slider:hover {
+  height: 6px;
+}
+.chapter-progress .progress-slider::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--reader-accent);
+  border: 2px solid var(--panel-bg);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.28);
+  transition: transform var(--dur-fast) var(--ease-pop), box-shadow var(--dur-fast) ease;
+}
+.chapter-progress .progress-slider:hover::-webkit-slider-thumb,
+.chapter-progress .progress-slider:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.24);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--reader-accent) 22%, transparent), 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+/* ==========================================================================
+   Settings Panel Suite & Controls
+   ========================================================================== */
+.preferences-overlay {
+  background: rgba(10, 12, 16, 0.36) !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: ui-veil-in var(--dur-base) var(--ease-smooth) both !important;
+}
+
+.settings-panel.suite-panel {
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--panel-text) 14%, var(--panel-bg));
+  box-shadow:
+    0 24px 72px -12px rgba(0, 0, 0, 0.36),
+    0 2px 10px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 28%, transparent);
+}
+.settings-panel.suite-panel[data-ready] {
+  animation: ui-modal-in var(--dur-base) var(--ease-spring) both !important;
+}
+
+.suite-panel .panel-tabs .ptab {
+  border-radius: 9px;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) ease;
+}
+.suite-panel .panel-tabs .ptab svg {
+  transition: transform var(--dur-fast) var(--ease-spring);
+}
+.suite-panel .panel-tabs .ptab:hover {
+  background: color-mix(in srgb, var(--panel-text) 7%, transparent);
+}
+.suite-panel .panel-tabs .ptab:hover svg {
+  transform: translateX(1.5px) scale(1.06);
+}
+.suite-panel .panel-tabs .ptab:active {
+  transform: scale(0.97);
+}
+.suite-panel .panel-tabs .ptab[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--reader-accent), 0 1px 4px color-mix(in srgb, var(--panel-text) 8%, transparent);
+}
+
+.suite-panel .panel-header > .close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  transition: background-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-spring);
+}
+.suite-panel .panel-header > .close-btn:active {
+  transform: scale(0.9);
+}
+
+/* Theme Cards */
+.suite-panel .theme-grid {
+  gap: 9px;
+}
+.suite-panel .theme-grid .theme-card {
+  border-radius: 10px;
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) ease,
+    outline-color var(--dur-fast) ease;
+}
+.suite-panel .theme-grid .theme-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px -10px rgba(0, 0, 0, 0.34);
+}
+.suite-panel .theme-grid .theme-card:active {
+  transform: scale(0.97);
+}
+.suite-panel .theme-grid .theme-card.active {
+  outline: 2px solid var(--reader-accent);
+  outline-offset: 2px;
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--reader-accent) 45%, transparent);
+}
+.suite-panel .theme-grid .theme-card.active::after {
+  display: inline-block;
+  font-weight: 700;
+  animation: ui-check-pop var(--dur-base) var(--ease-pop) both;
+}
+
+/* Font / PageWidth / Align / Action Buttons */
+.suite-panel .font-btn,
+.suite-panel .pw-btn,
+.suite-panel .align-btn,
+.suite-panel .enc-btn,
+.theme-edit-link,
+.suite-panel .preference-actions button,
+.suite-panel .v10-layout button {
+  border-radius: 9px;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) ease;
+}
+.suite-panel .font-btn:hover,
+.suite-panel .pw-btn:hover,
+.suite-panel .align-btn:hover,
+.suite-panel .enc-btn:hover,
+.theme-edit-link:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px -6px rgba(0, 0, 0, 0.22);
+}
+.suite-panel .font-btn:active,
+.suite-panel .pw-btn:active,
+.suite-panel .align-btn:active,
+.suite-panel .enc-btn:active,
+.theme-edit-link:active,
+.suite-panel .preference-actions button:active {
+  transform: scale(0.96);
+}
+
+/* Elevated Settings Sliders with live --slider-pct fill */
+.suite-panel .slider,
+.autoscroll-menu .as-slider {
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--reader-accent) 0%,
+    var(--reader-accent) var(--slider-pct, 0%),
+    var(--slider-bg) var(--slider-pct, 0%),
+    var(--slider-bg) 100%
+  );
+  transition: height var(--dur-fast) ease;
+}
+.suite-panel .slider::-webkit-slider-thumb,
+.autoscroll-menu .as-slider::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--reader-accent);
+  border: 2.5px solid var(--panel-bg);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
+  transition: transform var(--dur-fast) var(--ease-pop), box-shadow var(--dur-fast) ease;
+}
+.suite-panel .slider:hover::-webkit-slider-thumb,
+.autoscroll-menu .as-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--reader-accent) 22%, transparent), 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+
+/* Spring Toggle Switches */
+.suite-panel .toggle {
+  transition: background-color var(--dur-base) var(--ease-smooth), box-shadow var(--dur-fast) ease;
+}
+.suite-panel .toggle .toggle-dot {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: left var(--dur-base) var(--ease-pop), width var(--dur-fast) ease, transform var(--dur-fast) ease;
+}
+.suite-panel .toggle:active .toggle-dot {
+  transform: scaleX(1.12);
+}
+
+/* Inner Setting Cards */
+.suite-panel .suite-fonts,
+.suite-panel .v10-layout,
+.suite-panel .reader-image-settings,
+.suite-panel .theme-library,
+.suite-panel .profile-block,
+.suite-panel .document-view-settings,
+.suite-panel .reader-info-card,
+.suite-panel .sidebar-tab-settings,
+.suite-panel .book-opening-settings {
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 22%, transparent);
+}
+
+.interaction-zones label {
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+.interaction-zones label:hover {
+  border-color: color-mix(in srgb, var(--reader-accent) 42%, var(--border));
+}
+
+/* ==========================================================================
+   Selection Annotation Popup (Theme-Aware & Spring Motion)
+   ========================================================================== */
+.ann-selection-popup.ann-selection-popup {
+  background: color-mix(in srgb, var(--panel-bg, #fff) 94%, transparent) !important;
+  color: var(--panel-text, #222) !important;
+  border: 1px solid color-mix(in srgb, var(--panel-text, #222) 15%, var(--panel-bg, #fff)) !important;
+  border-radius: 15px !important;
+  padding: 12px 13px !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 16px 42px -10px rgba(0, 0, 0, 0.34),
+    0 2px 8px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 28%, transparent) !important;
+  animation: ui-pop-up var(--dur-base) var(--ease-spring) both;
+  transform-origin: center bottom;
+}
+.app.document-view .ann-selection-popup.ann-selection-popup {
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: var(--document-ink, #263240) !important;
+  border-color: var(--document-line, #d5dce5) !important;
+}
+.ann-selection-popup .ann-actions {
+  gap: 6px !important;
+}
+.ann-selection-popup .ann-actions button {
+  min-height: 31px;
+  padding: 5px 11px !important;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent) !important;
+  border-radius: 8px !important;
+  background: color-mix(in srgb, currentColor 6%, transparent) !important;
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-spring);
+}
+.ann-selection-popup .ann-actions button:hover {
+  background: color-mix(in srgb, currentColor 13%, transparent) !important;
+  transform: translateY(-1px);
+}
+.ann-selection-popup .ann-actions button:active {
+  transform: scale(0.94);
+}
+.ann-selection-popup .ann-actions button[data-s="highlight"] {
+  background: color-mix(in srgb, var(--reader-accent, currentColor) 22%, transparent) !important;
+  border-color: color-mix(in srgb, var(--reader-accent, currentColor) 45%, transparent) !important;
+  font-weight: 650;
+}
+.ann-selection-popup .ann-colors {
+  display: flex;
+  align-items: center;
+  gap: 9px !important;
+  margin: 10px 0 4px !important;
+  padding-top: 10px !important;
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent) !important;
+}
+.ann-selection-popup .ann-colors button {
+  width: 24px !important;
+  height: 24px !important;
+  border: 2px solid color-mix(in srgb, #ffffff 70%, transparent) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  transition: transform var(--dur-fast) var(--ease-pop), box-shadow var(--dur-fast) ease;
+}
+.ann-selection-popup .ann-colors button:hover {
+  transform: scale(1.16);
+}
+.ann-selection-popup .ann-colors button[aria-pressed="true"] {
+  transform: scale(1.12);
+  outline: 2px solid var(--reader-accent, currentColor) !important;
+  outline-offset: 2px !important;
+}
+.ann-selection-popup textarea {
+  border-radius: 9px !important;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent) !important;
+  background: color-mix(in srgb, currentColor 4%, transparent) !important;
+  padding: 8px 10px !important;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.ann-selection-popup textarea:focus {
+  outline: none;
+  border-color: var(--reader-accent, currentColor) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--reader-accent, currentColor) 18%, transparent);
+}
+
+/* ==========================================================================
+   Click Zones Modal (Theme-Aware replacement for controls.js inline light style)
+   ========================================================================== */
+.click-zones-modal {
+  position: fixed;
+  inset: 10% auto auto 50%;
+  transform: translateX(-50%);
+  width: min(560px, 92vw);
+  max-height: 82vh;
+  overflow: auto;
+  padding: 22px 24px;
+  border: 1px solid color-mix(in srgb, var(--panel-text) 14%, var(--panel-bg));
+  border-radius: 16px;
+  background: var(--panel-bg);
+  color: var(--panel-text);
+  z-index: 9999;
+  box-shadow: 0 22px 64px -10px rgba(0, 0, 0, 0.36);
+  animation: ui-zones-in var(--dur-base) var(--ease-spring) both;
+}
+.click-zones-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.click-zones-head strong {
+  font-size: 16px;
+}
+.click-zones-intro {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--panel-sub);
+  line-height: 1.55;
+}
+.click-zones-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.click-zones-cell {
+  padding: 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--reader-accent) 6%, var(--panel-bg));
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: border-color var(--dur-fast) ease;
+}
+.click-zones-cell:hover {
+  border-color: color-mix(in srgb, var(--reader-accent) 45%, var(--border));
+}
+.click-zones-cell select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--btn-border);
+  background: var(--panel-bg);
+  color: var(--panel-text);
+  font: inherit;
+  font-weight: 500;
+}
+.click-zones-foot {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--panel-sub);
+}
+
+/* ==========================================================================
+   Opening Progress Toast Card, Bookmark Menu, About, Dialogs, App Toast
+   ========================================================================== */
+.book-opening-card {
+  z-index: 190;
+  border-radius: 14px;
+  padding: 13px 15px;
+  border: 1px solid color-mix(in srgb, var(--panel-text) 14%, var(--panel-bg));
+  background: color-mix(in srgb, var(--panel-bg) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 14px 36px -10px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 30%, transparent);
+  animation: ui-toast-slide-in var(--dur-base) var(--ease-spring) both;
+  transition: opacity var(--dur-base) var(--ease-smooth), transform var(--dur-base) var(--ease-spring);
+}
+.book-opening-card[data-leaving="true"] {
+  opacity: 0;
+  transform: translateX(18px) scale(0.97);
+}
+.app.document-view .book-opening-card {
+  --reader-accent: var(--document-accent);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--document-ink);
+  border-color: var(--document-line);
+}
+.book-opening-card progress {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: none;
+  background: color-mix(in srgb, var(--panel-text) 12%, transparent);
+}
+.book-opening-card progress::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--panel-text) 12%, transparent);
+  border-radius: 999px;
+}
+.book-opening-card progress::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--reader-accent), color-mix(in srgb, var(--reader-accent) 70%, #fff));
+  border-radius: 999px;
+  transition: width var(--dur-fast) ease-out;
+}
+.book-opening-heading button {
+  border-radius: 6px;
+  transition: background-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-spring);
+}
+.book-opening-heading button:active {
+  transform: scale(0.88);
+}
+
+.bookmark-menu {
+  border-radius: 12px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--panel-text) 14%, var(--panel-bg));
+  background: color-mix(in srgb, var(--panel-bg) 96%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.3);
+  animation: ui-pop-down var(--dur-fast) var(--ease-spring) both;
+  transform-origin: top right;
+}
+.bookmark-menu button {
+  border-radius: 7px;
+  padding: 7px 11px;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.bookmark-menu .bookmark-menu-delete {
+  margin-top: 3px;
+  padding-top: 8px;
+}
+.bookmark-menu .bookmark-menu-delete:hover {
+  background: color-mix(in srgb, #d94848 14%, transparent);
+  color: #df4b4b;
+}
+
+.reader-about {
+  border-radius: 20px;
+  padding: 26px;
+  border: 1px solid color-mix(in srgb, var(--panel-text) 14%, var(--panel-bg));
+  background:
+    radial-gradient(100% 80% at 15% 0%, color-mix(in srgb, var(--reader-accent) 12%, transparent), transparent 62%),
+    var(--panel-bg);
+  box-shadow:
+    0 24px 72px -12px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 28%, transparent);
+  animation: ui-modal-in var(--dur-base) var(--ease-spring) both !important;
+}
+.reader-about header .theme-brand {
+  border-radius: 14px;
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--reader-accent) 48%, transparent);
+}
+.about-formats li {
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-weight: 550;
+  transition: transform var(--dur-fast) var(--ease-spring), border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+.about-formats li:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--reader-accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--reader-accent) 12%, transparent);
+}
+.reader-about .about-keys {
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-weight: 600;
+  transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.reader-about .about-keys:hover {
+  background: color-mix(in srgb, var(--reader-accent) 12%, var(--btn-bg));
+  border-color: color-mix(in srgb, var(--reader-accent) 42%, var(--btn-border));
+  transform: translateY(-1px);
+}
+.reader-about .about-close {
+  border-radius: 8px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  transition: background-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-spring);
+}
+.reader-about .about-close:hover {
+  background: var(--hover-bg);
+}
+
+/* Native HTML <dialog> modals & confirm dialog */
+dialog.bookmark-title-editor[open],
+dialog.ebook-note-dialog[open],
+dialog.book-cache-dialog[open],
+dialog.ann-dialog:not(.suite-embedded)[open],
+dialog.adv-modal:not(.suite-embedded)[open] {
+  animation: ui-modal-in var(--dur-base) var(--ease-spring) both;
+}
+dialog::backdrop {
+  background: rgba(10, 12, 16, 0.38);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.confirm-mask {
+  background: rgba(10, 12, 16, 0.38) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+}
+.confirm-box {
+  border-radius: 16px !important;
+  box-shadow: 0 22px 60px -10px rgba(0, 0, 0, 0.38) !important;
+  animation: ui-modal-in var(--dur-base) var(--ease-spring) both !important;
+}
+.cf-btn {
+  border-radius: 9px !important;
+  transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur-fast) ease, filter var(--dur-fast) ease !important;
+}
+.cf-btn:active {
+  transform: scale(0.96);
+}
+
+/* Floating App Toast */
+.app-toast {
+  border-radius: 999px !important;
+  padding: 9px 18px !important;
+  background: rgba(24, 26, 30, 0.88) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 30px -6px rgba(0, 0, 0, 0.42) !important;
+  font-weight: 500;
+}
+
+/* Drop Overlay */
+.drop-overlay {
+  background: color-mix(in srgb, var(--reader-accent, #dd6b20) 14%, transparent) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+}
+.drop-box {
+  border-color: var(--reader-accent, #dd6b20) !important;
+  background: color-mix(in srgb, var(--panel-bg, #fff) 94%, transparent) !important;
+  color: var(--reader-accent, #dd6b20) !important;
+  border-radius: 20px !important;
+  box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.25);
+  animation: ui-modal-in var(--dur-base) var(--ease-spring) both !important;
+}
+
+/* ==========================================================================
+   Reading Micro-Animations: Click Ripple, Chapter Settle, Page-Turn Layers
+   ========================================================================== */
+.click-zone-ripple {
+  position: fixed;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  margin-top: -17px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--reader-accent) 65%, transparent);
+  background: color-mix(in srgb, var(--reader-accent) 12%, transparent);
+  pointer-events: none;
+  z-index: 95;
+  animation: ui-click-ripple 320ms var(--ease-spring) forwards;
+}
+
+.v11-page-overlay {
+  will-change: transform, opacity, clip-path;
+  backface-visibility: hidden;
+}
+.v11-page-shadow {
+  position: fixed;
+  pointer-events: none;
+  z-index: 89;
+  will-change: transform, opacity;
+}
+
+/* ==========================================================================
+   Keyframes & Motion Preferences
+   ========================================================================== */
+@keyframes ui-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes ui-zones-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(10px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+@keyframes ui-veil-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ui-pop-up {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes ui-pop-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes ui-toast-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+@keyframes ui-ribbon-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes ui-pill-pop {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scaleX(0.35);
+  }
+  to {
+    opacity: 0.95;
+    transform: translateX(-50%) scaleX(1);
+  }
+}
+@keyframes ui-check-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes ui-book-stagger {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes ui-click-ripple {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-hero {
+    animation: ui-book-stagger 260ms var(--ease-spring) both !important;
+  }
+  .home-recents {
+    animation: ui-book-stagger 280ms var(--ease-spring) 45ms both !important;
+  }
+  .home-books .home-book {
+    animation: ui-book-stagger 240ms var(--ease-spring) both;
+    animation-delay: calc(min(var(--stagger, 0), 10) * 22ms);
+  }
+  .main-body .sidebar {
+    animation: sidebar-enter 190ms var(--ease-spring) both !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app,
+  .titlebar,
+  .main-body .toolbar,
+  .main-body .sidebar,
+  .main-body .chapter-progress,
+  .reader-container,
+  .reader-information,
+  .home-intro,
+  .home-resume,
+  .home-book,
+  .home-cover,
+  .home-primary,
+  .home-secondary,
+  .toolbar .icon-btn,
+  .settings-panel.suite-panel,
+  .preferences-overlay,
+  .ann-selection-popup,
+  .book-opening-card,
+  .bookmark-menu,
+  .reader-about,
+  .click-zones-modal,
+  .drop-box,
+  .confirm-box {
+    animation: none !important;
+    transition: none !important;
+  }
+  .click-zone-ripple {
+    display: none !important;
+  }
+}

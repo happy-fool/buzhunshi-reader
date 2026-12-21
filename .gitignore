@@ -1,0 +1,23 @@
+# Rust / Tauri build artifacts
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+/dist/
+
+# Packaged release executables & archives (uploaded to GitHub Releases instead of git history)
+/交付/*.exe
+/交付/*.zip
+*.exe
+*.zip
+*.pdb
+
+# Promo video & internal handoff notes
+/promo-video/
+AGY-HANDOFF-*.md
+
+# Node / temporary / OS files
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

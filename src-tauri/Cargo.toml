@@ -1,0 +1,40 @@
+[package]
+name = "buzhunshi-reader"
+version = "3.13.0"
+description = "不准时阅读"
+authors = ["不准时阅读"]
+edition = "2021"
+
+[lib]
+name = "buzhunshi_reader_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "image-ico"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = "0.15"
+encoding_rs = "0.8"
+chardetng = "0.1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.37"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "system-proxy", "gzip", "deflate", "cookies"] }
+scraper = "0.22"
+regex = { version = "1", default-features = false, features = ["std", "perf-literal", "unicode-case", "unicode-perl"] }
+url = "2"
+base64 = "0.22"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+boa_engine = { version = "0.22", default-features = false, features = ["float16", "xsum"] }
+windows-sys = { version = "0.59", features = ["Win32_Graphics_Gdi", "Win32_Foundation"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

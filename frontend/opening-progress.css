@@ -1,0 +1,23 @@
+.book-opening-card {
+  position: fixed; z-index: 240; top: 88px; right: 16px;
+  width: min(300px,calc(100% - 32px)); box-sizing: border-box;
+  padding: 12px 14px; border: 1px solid var(--btn-border); border-radius: 10px;
+  background: var(--panel-bg); color: var(--panel-text); box-shadow: 0 8px 26px #0002;
+  font-size: 12px; line-height: 1.5; pointer-events: none;
+}
+.book-opening-heading { display: flex; align-items: center; gap: 8px }
+.book-opening-heading strong { font-size: 13px }
+.book-opening-heading span { margin-inline-start: auto; white-space: nowrap; font-variant-numeric: tabular-nums }
+.book-opening-heading button {
+  pointer-events: auto; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px;
+  color: inherit; background: transparent; font: inherit; font-size: 17px; line-height: 1; cursor: pointer;
+}
+.book-opening-heading button:hover { background: var(--hover-bg) }
+.book-opening-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px }
+.book-opening-name:empty { display: none }
+.book-opening-card progress { display: block; width: 100%; height: 6px; accent-color: var(--reader-accent); margin: 9px 0 5px }
+.book-opening-stage { color: var(--panel-sub) }
+.book-opening-settings { margin: 12px 0 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px }
+.suite-panel .book-opening-settings .preference-intro { margin: 4px 0 0 }
+.book-opening-last { margin: 8px 0 3px; font-weight: 600; overflow-wrap: anywhere }
+.book-opening-phases { margin: 0; padding-inline-start: 20px; color: var(--subtle-text); font-size: 12px }
