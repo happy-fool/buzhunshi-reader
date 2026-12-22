@@ -393,6 +393,55 @@
   gap: 6px;
   flex-wrap: wrap;
 }
+.mihon-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.mihon-action-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 55;
+  min-width: 224px;
+  padding: 5px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--panel-text) 16%, var(--border));
+  background: color-mix(in srgb, var(--panel-bg) 97%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mihon-action-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--panel-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.mihon-action-item:hover {
+  background: color-mix(in srgb, var(--reader-accent) 14%, transparent);
+}
+.mihon-action-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mihon-action-sub {
+  font-size: 11px;
+  color: var(--panel-sub);
+}
 
 .mihon-bottom-hud {
   position: fixed;

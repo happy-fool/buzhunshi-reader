@@ -3105,18 +3105,26 @@ fn build_import_preview(parsed: Vec<LegadoSource>, skipped: usize) -> ImportPrev
 
 #[tauri::command]
 pub fn legado_import_from_file(app: AppHandle) -> Result<Option<ImportResult>, String> {
-    let picked = rfd::FileDialog::new()
-        .set_title("选择 Legado / Legado_Max 书源文件")
-        .add_filter("Legado 书源", &["json", "txt"])
-        .add_filter("所有文件", &["*"])
-        .pick_file();
-    let Some(path) = picked else {
-        return Ok(None);
-    };
-    let bytes = fs::read(&path).map_err(|e| format!("读取书源文件失败: {e}"))?;
-    let text = decode_response_bytes(&bytes, None, None);
-    let (parsed, skipped) = parse_legado_json_sources(&text)?;
-    Ok(Some(merge_and_save_sources(&app, parsed, skipped)?))
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let picked = rfd::FileDialog::new()
+            .set_title("选择 Legado / Legado_Max 书源文件")
+            .add_filter("Legado 书源", &["json", "txt"])
+            .add_filter("所有文件", &["*"])
+            .pick_file();
+        let Some(path) = picked else {
+            return Ok(None);
+        };
+        let bytes = fs::read(&path).map_err(|e| format!("读取书源文件失败: {e}"))?;
+        let text = decode_response_bytes(&bytes, None, None);
+        let (parsed, skipped) = parse_legado_json_sources(&text)?;
+        return Ok(Some(merge_and_save_sources(&app, parsed, skipped)?));
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
 }
 
 #[tauri::command]
@@ -3138,18 +3146,25 @@ pub async fn legado_import_from_text(app: AppHandle, raw_text: String) -> Result
 
 #[tauri::command]
 pub fn legado_preview_import_from_file() -> Result<Option<ImportPreviewResult>, String> {
-    let picked = rfd::FileDialog::new()
-        .set_title("选择 Legado / Legado_Max 书源文件")
-        .add_filter("Legado 书源", &["json", "txt"])
-        .add_filter("所有文件", &["*"])
-        .pick_file();
-    let Some(path) = picked else {
-        return Ok(None);
-    };
-    let bytes = fs::read(&path).map_err(|e| format!("读取书源文件失败: {e}"))?;
-    let text = decode_response_bytes(&bytes, None, None);
-    let (parsed, skipped) = parse_legado_json_sources(&text)?;
-    Ok(Some(build_import_preview(parsed, skipped)))
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let picked = rfd::FileDialog::new()
+            .set_title("选择 Legado / Legado_Max 书源文件")
+            .add_filter("Legado 书源", &["json", "txt"])
+            .add_filter("所有文件", &["*"])
+            .pick_file();
+        let Some(path) = picked else {
+            return Ok(None);
+        };
+        let bytes = fs::read(&path).map_err(|e| format!("读取书源文件失败: {e}"))?;
+        let text = decode_response_bytes(&bytes, None, None);
+        let (parsed, skipped) = parse_legado_json_sources(&text)?;
+        return Ok(Some(build_import_preview(parsed, skipped)));
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Ok(None)
+    }
 }
 
 #[tauri::command]
@@ -3183,6 +3198,7 @@ pub fn legado_commit_import_sources(
 
 #[tauri::command]
 pub fn legado_export_sources(
+    app: AppHandle,
     sources: Vec<LegadoSource>,
     suggested_name: Option<String>,
 ) -> Result<Option<String>, String> {
@@ -3191,17 +3207,33 @@ pub fn legado_export_sources(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("legado-sources.json");
-    let picked = rfd::FileDialog::new()
-        .set_title("导出 Legado / 异次元书源 JSON")
-        .set_file_name(fname)
-        .add_filter("JSON 文件", &["json"])
-        .save_file();
-    let Some(path) = picked else {
-        return Ok(None);
-    };
     let data = serde_json::to_string_pretty(&sources).map_err(|e| format!("序列化失败: {e}"))?;
-    fs::write(&path, data).map_err(|e| format!("写入文件失败: {e}"))?;
-    Ok(Some(path.to_string_lossy().to_string()))
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = app;
+        let picked = rfd::FileDialog::new()
+            .set_title("导出 Legado / 异次元书源 JSON")
+            .set_file_name(fname)
+            .add_filter("JSON 文件", &["json"])
+            .save_file();
+        let Some(path) = picked else {
+            return Ok(None);
+        };
+        fs::write(&path, data).map_err(|e| format!("写入文件失败: {e}"))?;
+        return Ok(Some(path.to_string_lossy().to_string()));
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("无法获取数据目录: {e}"))?
+            .join("exports");
+        fs::create_dir_all(&dir).map_err(|e| format!("创建导出目录失败: {e}"))?;
+        let path = dir.join(fname);
+        fs::write(&path, data).map_err(|e| format!("写入文件失败: {e}"))?;
+        Ok(Some(path.to_string_lossy().to_string()))
+    }
 }
 
 #[tauri::command]
@@ -3359,42 +3391,51 @@ pub async fn legado_open_login_window(
     title: Option<String>,
 ) -> Result<bool, String> {
     ensure_cookie_store_loaded(&app);
-    let target = url.trim().to_string();
-    let parsed = Url::parse(&target).map_err(|e| format!("登录地址无效: {e}"))?;
-    if let Some(existing) = app.get_webview_window("legado-login") {
-        let _ = existing.navigate(parsed);
-        let _ = existing.unminimize();
-        let _ = existing.show();
-        let _ = existing.set_focus();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let target = url.trim().to_string();
+        let parsed = Url::parse(&target).map_err(|e| format!("登录地址无效: {e}"))?;
+        if let Some(existing) = app.get_webview_window("legado-login") {
+            let _ = existing.navigate(parsed);
+            let _ = existing.unminimize();
+            let _ = existing.show();
+            let _ = existing.set_focus();
+            return Ok(true);
+        }
+        let win_title = title.unwrap_or_else(|| format!("书源登录 · {target}"));
+        let app_clone = app.clone();
+        let url_for_close = target.clone();
+        let win = tauri::WebviewWindowBuilder::new(
+            &app,
+            "legado-login",
+            tauri::WebviewUrl::External(parsed),
+        )
+        .title(win_title)
+        .inner_size(980.0, 740.0)
+        .center()
+        .build()
+        .map_err(|e| format!("打开书源登录窗口失败: {e}"))?;
+
+        win.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                // NEVER call cookies_for_url synchronously on the UI thread (WebView2 COM STA deadlock!)
+                let app_bg = app_clone.clone();
+                let url_bg = url_for_close.clone();
+                std::thread::spawn(move || {
+                    let _ = sync_cookies_from_webview(&app_bg, &url_bg);
+                });
+            }
+        });
         return Ok(true);
     }
-    let win_title = title.unwrap_or_else(|| format!("书源登录 · {target}"));
-    let app_clone = app.clone();
-    let url_for_close = target.clone();
-    let win = tauri::WebviewWindowBuilder::new(
-        &app,
-        "legado-login",
-        tauri::WebviewUrl::External(parsed),
-    )
-    .title(win_title)
-    .inner_size(980.0, 740.0)
-    .center()
-    .build()
-    .map_err(|e| format!("打开书源登录窗口失败: {e}"))?;
-
-    win.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-            // NEVER call cookies_for_url synchronously on the UI thread (WebView2 COM STA deadlock!)
-            let app_bg = app_clone.clone();
-            let url_bg = url_for_close.clone();
-            std::thread::spawn(move || {
-                let _ = sync_cookies_from_webview(&app_bg, &url_bg);
-            });
-        }
-    });
-    Ok(true)
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (url, title);
+        Err("移动端单窗口模式下暂不支持独立登录弹窗，请在「调试」中粘贴 Cookie 或通过局域网同步桌面端已授权书源".to_string())
+    }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn sync_cookies_from_webview(app: &AppHandle, target_url: &str) -> Result<LoginCookieSyncResult, String> {
     ensure_cookie_store_loaded(app);
     let parsed = Url::parse(target_url.trim()).map_err(|e| format!("网址无效: {e}"))?;
@@ -3432,6 +3473,15 @@ fn sync_cookies_from_webview(app: &AppHandle, target_url: &str) -> Result<LoginC
             cookie_preview: String::new(),
         })
     }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn sync_cookies_from_webview(_app: &AppHandle, _target_url: &str) -> Result<LoginCookieSyncResult, String> {
+    Ok(LoginCookieSyncResult {
+        count: 0,
+        names: Vec::new(),
+        cookie_preview: String::new(),
+    })
 }
 
 #[tauri::command]
@@ -3852,16 +3902,23 @@ pub async fn legado_debug_comic_source(
 
 #[tauri::command]
 pub fn legado_pick_source_file() -> Result<Option<String>, String> {
-    let picked = rfd::FileDialog::new()
-        .set_title("选择 Legado / Legado_Max 书源文件")
-        .add_filter("Legado 书源", &["json", "txt"])
-        .add_filter("所有文件", &["*"])
-        .pick_file();
-    let Some(path) = picked else {
-        return Ok(None);
-    };
-    let bytes = fs::read(&path).map_err(|e| format!("读取书源文件失败: {e}"))?;
-    Ok(Some(decode_response_bytes(&bytes, None, None)))
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let picked = rfd::FileDialog::new()
+            .set_title("选择 Legado / Legado_Max 书源文件")
+            .add_filter("Legado 书源", &["json", "txt"])
+            .add_filter("所有文件", &["*"])
+            .pick_file();
+        let Some(path) = picked else {
+            return Ok(None);
+        };
+        let bytes = fs::read(&path).map_err(|e| format!("读取书源文件失败: {e}"))?;
+        return Ok(Some(decode_response_bytes(&bytes, None, None)));
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Ok(None)
+    }
 }
 
 #[tauri::command]
@@ -3883,11 +3940,21 @@ pub async fn legado_fetch_url_text(url: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn legado_pick_save_dir() -> Option<String> {
-    rfd::FileDialog::new()
-        .set_title("选择书籍下载保存目录")
-        .pick_folder()
-        .map(|p| p.to_string_lossy().to_string())
+pub fn legado_pick_save_dir(app: AppHandle) -> Option<String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = app;
+        return rfd::FileDialog::new()
+            .set_title("选择书籍下载保存目录")
+            .pick_folder()
+            .map(|p| p.to_string_lossy().to_string());
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let dir = app.path().app_data_dir().ok()?.join("downloads");
+        let _ = fs::create_dir_all(&dir);
+        Some(dir.to_string_lossy().to_string())
+    }
 }
 
 #[tauri::command]

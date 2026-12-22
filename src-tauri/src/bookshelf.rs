@@ -271,14 +271,31 @@ pub async fn book_fetch_remote_cover(
 
 #[tauri::command]
 pub fn book_pick_cover(app: AppHandle) -> Result<Option<CoverPayload>, String> {
-    let picked = rfd::FileDialog::new()
-        .set_title("选择书籍封面图片")
-        .add_filter("图片文件", &["jpg", "jpeg", "png", "webp", "bmp", "gif"])
-        .pick_file();
-    let Some(path) = picked else {
-        return Ok(None);
-    };
-    let bytes = fs::read(&path).map_err(|e| format!("读取封面图片失败: {e}"))?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let picked = rfd::FileDialog::new()
+            .set_title("选择书籍封面图片")
+            .add_filter("图片文件", &["jpg", "jpeg", "png", "webp", "bmp", "gif"])
+            .pick_file();
+        let Some(path) = picked else {
+            return Ok(None);
+        };
+        let bytes = fs::read(&path).map_err(|e| format!("读取封面图片失败: {e}"))?;
+        return book_save_cover_bytes(app, path.to_string_lossy().to_string(), bytes);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+pub fn book_save_cover_bytes(
+    app: AppHandle,
+    filename: String,
+    bytes: Vec<u8>,
+) -> Result<Option<CoverPayload>, String> {
     if bytes.len() > 8 * 1024 * 1024 {
         return Err("封面图片请小于 8 MB".to_string());
     }
@@ -286,11 +303,11 @@ pub fn book_pick_cover(app: AppHandle) -> Result<Option<CoverPayload>, String> {
         return Err("不支持的图片格式".to_string());
     };
     let dir = covers_dir(&app)?;
-    let key = hash_hex(&format!("{}:{}", path.to_string_lossy(), bytes.len()));
-    let filename = format!("c_{key}.{ext}");
-    fs::write(dir.join(&filename), &bytes).map_err(|e| format!("保存封面失败: {e}"))?;
+    let key = hash_hex(&format!("{}:{}", filename, bytes.len()));
+    let out_name = format!("c_{key}.{ext}");
+    fs::write(dir.join(&out_name), &bytes).map_err(|e| format!("保存封面失败: {e}"))?;
     Ok(Some(CoverPayload {
-        cover_file: filename,
+        cover_file: out_name,
         data_uri: bytes_to_data_uri(&bytes, mime),
     }))
 }

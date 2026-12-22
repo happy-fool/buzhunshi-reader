@@ -550,6 +550,15 @@ function renderReaderHome() {
         typeof openOnlineCacheModal === 'function'
           ? c('button', { type: 'button', class: 'legado-link-btn', onClick: openOnlineCacheModal }, '缓存清理')
           : null,
+        typeof openLanSyncModal === 'function'
+          ? c('button', {
+              type: 'button',
+              class: ue(['legado-link-btn', { active: typeof lanSyncPendingEnvelopes !== 'undefined' && lanSyncPendingEnvelopes.value.length > 0 }]),
+              onClick: openLanSyncModal
+            }, (typeof lanSyncPendingEnvelopes !== 'undefined' && lanSyncPendingEnvelopes.value.length > 0)
+              ? `局域网同步 (${lanSyncPendingEnvelopes.value.length})`
+              : '局域网同步')
+          : null,
         homeClearConfirmOpen.value
           ? c('span', { class: 'legado-delete-confirm-group' }, [
               c('button', { type: 'button', class: 'legado-link-btn danger-solid', onClick: doConfirmedClearAll }, `确认清空 (${allRecents.length} 本)`),
@@ -603,7 +612,8 @@ function renderReaderHome() {
       typeof renderLegadoDebugModal === 'function' ? renderLegadoDebugModal() : null,
       typeof renderLegadoComicDebugModal === 'function' ? renderLegadoComicDebugModal() : null,
       typeof renderLegadoImportPickerModal === 'function' ? renderLegadoImportPickerModal() : null,
-      typeof renderShelfEditModal === 'function' ? renderShelfEditModal() : null
+      typeof renderShelfEditModal === 'function' ? renderShelfEditModal() : null,
+      typeof renderLanSyncModal === 'function' ? renderLanSyncModal() : null
     ])
   ], -2));
 }

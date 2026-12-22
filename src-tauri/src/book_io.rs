@@ -130,41 +130,86 @@ pub fn read_file_range(path: String, offset: u64, length: usize) -> Result<Respo
 
 #[tauri::command]
 pub fn pick_ebook_path() -> Result<Option<StatFileResult>, String> {
-    let picked = rfd::FileDialog::new()
-        .set_title("选择电子书文件")
-        .add_filter("电子书 (EPUB / AZW3 / MOBI)", &["epub", "azw3", "awz3", "mobi"])
-        .add_filter("所有文件", &["*"])
-        .pick_file();
-    match picked {
-        Some(p) => Ok(Some(stat_file(p.to_string_lossy().into_owned())?)),
-        None => Ok(None),
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let picked = rfd::FileDialog::new()
+            .set_title("选择电子书文件")
+            .add_filter("电子书 (EPUB / AZW3 / MOBI)", &["epub", "azw3", "awz3", "mobi"])
+            .add_filter("所有文件", &["*"])
+            .pick_file();
+        return match picked {
+            Some(p) => Ok(Some(stat_file(p.to_string_lossy().into_owned())?)),
+            None => Ok(None),
+        };
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Ok(None)
     }
 }
 
 #[tauri::command]
 pub fn open_book(encoding: Option<String>) -> Result<Option<BookData>, String> {
-    let picked = rfd::FileDialog::new()
-        .set_title("打开电子书或文档")
-        .add_filter(
-            "支持的书籍与漫画格式",
-            &[
-                "txt", "epub", "azw3", "awz3", "mobi", "pdf", "cbz", "zip", "md", "markdown",
-                "fb2", "html", "htm", "rtf", "docx",
-            ],
-        )
-        .add_filter("纯文本", &["txt", "md", "markdown"])
-        .add_filter("电子书", &["epub", "azw3", "awz3", "mobi", "fb2"])
-        .add_filter("PDF 文档", &["pdf"])
-        .add_filter("漫画归档 (CBZ / ZIP)", &["cbz", "zip"])
-        .add_filter("所有文件", &["*"])
-        .pick_file();
-    match picked {
-        Some(p) => {
-            let path = p.to_string_lossy().into_owned();
-            read_book_internal(path, encoding.as_deref())
-        }
-        None => Ok(None),
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let picked = rfd::FileDialog::new()
+            .set_title("打开电子书或文档")
+            .add_filter(
+                "支持的书籍与漫画格式",
+                &[
+                    "txt", "epub", "azw3", "awz3", "mobi", "pdf", "cbz", "zip", "md", "markdown",
+                    "fb2", "html", "htm", "rtf", "docx",
+                ],
+            )
+            .add_filter("纯文本", &["txt", "md", "markdown"])
+            .add_filter("电子书", &["epub", "azw3", "awz3", "mobi", "fb2"])
+            .add_filter("PDF 文档", &["pdf"])
+            .add_filter("漫画归档 (CBZ / ZIP)", &["cbz", "zip"])
+            .add_filter("所有文件", &["*"])
+            .pick_file();
+        return match picked {
+            Some(p) => {
+                let path = p.to_string_lossy().into_owned();
+                read_book_internal(path, encoding.as_deref())
+            }
+            None => Ok(None),
+        };
     }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = encoding;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+pub fn open_book_from_bytes(
+    app: tauri::AppHandle,
+    filename: String,
+    bytes: Vec<u8>,
+    encoding: Option<String>,
+) -> Result<Option<BookData>, String> {
+    use tauri::Manager;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("无法获取应用数据目录: {e}"))?
+        .join("imported_books");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建导入目录失败: {e}"))?;
+    let safe_name: String = filename
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            _ => c,
+        })
+        .take(120)
+        .collect();
+    let final_name = if safe_name.is_empty() { "book.txt".to_string() } else { safe_name };
+    let target = dir.join(&final_name);
+    std::fs::write(&target, &bytes).map_err(|e| format!("保存导入文件失败: {e}"))?;
+    read_book_internal(target.to_string_lossy().into_owned(), encoding.as_deref())
 }
 
 #[tauri::command]
@@ -577,48 +622,61 @@ pub fn preview_encoding(path: String, encoding: String) -> Result<EncodingPrevie
 
 #[tauri::command]
 pub fn list_system_fonts() -> Vec<String> {
-    use windows_sys::Win32::Graphics::Gdi::{
-        EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, ENUMLOGFONTEXW, LOGFONTW,
-        TEXTMETRICW,
-    };
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Graphics::Gdi::{
+            EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, ENUMLOGFONTEXW, LOGFONTW,
+            TEXTMETRICW,
+        };
 
-    unsafe extern "system" fn enum_proc(
-        lpelfe: *const LOGFONTW,
-        _lpntme: *const TEXTMETRICW,
-        _font_type: u32,
-        lparam: isize,
-    ) -> i32 {
-        if lpelfe.is_null() || lparam == 0 {
-            return 1;
+        unsafe extern "system" fn enum_proc(
+            lpelfe: *const LOGFONTW,
+            _lpntme: *const TEXTMETRICW,
+            _font_type: u32,
+            lparam: isize,
+        ) -> i32 {
+            if lpelfe.is_null() || lparam == 0 {
+                return 1;
+            }
+            let ext = &*(lpelfe as *const ENUMLOGFONTEXW);
+            let raw = &ext.elfLogFont.lfFaceName;
+            let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+            if let Ok(name) = String::from_utf16(&raw[..len]) {
+                let trimmed = name.trim();
+                if !trimmed.is_empty() && !trimmed.starts_with('@') {
+                    let set = &mut *(lparam as *mut BTreeSet<String>);
+                    set.insert(trimmed.to_string());
+                }
+            }
+            1
         }
-        let ext = &*(lpelfe as *const ENUMLOGFONTEXW);
-        let raw = &ext.elfLogFont.lfFaceName;
-        let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
-        if let Ok(name) = String::from_utf16(&raw[..len]) {
-            let trimmed = name.trim();
-            if !trimmed.is_empty() && !trimmed.starts_with('@') {
-                let set = &mut *(lparam as *mut BTreeSet<String>);
-                set.insert(trimmed.to_string());
+
+        let mut fonts = BTreeSet::<String>::new();
+        unsafe {
+            let hdc = GetDC(std::ptr::null_mut());
+            if !hdc.is_null() {
+                let mut lf: LOGFONTW = std::mem::zeroed();
+                lf.lfCharSet = DEFAULT_CHARSET as u8;
+                EnumFontFamiliesExW(
+                    hdc,
+                    &mut lf,
+                    Some(std::mem::transmute(enum_proc as *const ())),
+                    (&mut fonts as *mut BTreeSet<String>) as isize,
+                    0,
+                );
+                ReleaseDC(std::ptr::null_mut(), hdc);
             }
         }
-        1
+        return fonts.into_iter().collect();
     }
-
-    let mut fonts = BTreeSet::<String>::new();
-    unsafe {
-        let hdc = GetDC(std::ptr::null_mut());
-        if !hdc.is_null() {
-            let mut lf: LOGFONTW = std::mem::zeroed();
-            lf.lfCharSet = DEFAULT_CHARSET as u8;
-            EnumFontFamiliesExW(
-                hdc,
-                &mut lf,
-                Some(std::mem::transmute(enum_proc as *const ())),
-                (&mut fonts as *mut BTreeSet<String>) as isize,
-                0,
-            );
-            ReleaseDC(std::ptr::null_mut(), hdc);
-        }
+    #[cfg(not(target_os = "windows"))]
+    {
+        vec![
+            "Noto Sans CJK SC".to_string(),
+            "Noto Serif CJK SC".to_string(),
+            "Roboto".to_string(),
+            "sans-serif".to_string(),
+            "serif".to_string(),
+        ]
     }
-    fonts.into_iter().collect()
 }

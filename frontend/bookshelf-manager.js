@@ -83,6 +83,7 @@ async function shelfSaveMeta(nextMeta) {
   shelfMeta.value = nextMeta;
   try {
     await C('bookshelf_save_meta', { meta: nextMeta });
+    if (typeof lanSyncScheduleAutoPush === 'function') lanSyncScheduleAutoPush();
   } catch (err) {
     F('保存书架信息失败：' + (err?.message || err));
   }
@@ -235,7 +236,15 @@ async function shelfPickCoverForEditor() {
   const ed = shelfEditBook.value;
   if (!ed) return;
   try {
-    const res = await C('book_pick_cover');
+    let res = null;
+    if (window.__buzhunshiIsAndroid && typeof window.mobilePickFile === 'function') {
+      const picked = await window.mobilePickFile('image/*', false);
+      if (picked && picked.bytes?.length) {
+        res = await C('book_save_cover_bytes', { filename: picked.name || 'cover.jpg', bytes: picked.bytes });
+      }
+    } else {
+      res = await C('book_pick_cover');
+    }
     if (res?.coverFile && res.dataUri) {
       ed.coverFile = res.coverFile;
       shelfSetCoverUri('file:' + res.coverFile, res.dataUri);

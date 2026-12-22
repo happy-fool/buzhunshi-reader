@@ -523,7 +523,15 @@ async function legadoImportFile() {
   legadoManageError.value = '';
   legadoManageStatus.value = '正在选择并解析本地书源文件…';
   try {
-    const preview = await C('legado_preview_import_from_file');
+    let preview = null;
+    if (window.__buzhunshiIsAndroid && typeof window.mobilePickFile === 'function') {
+      const picked = await window.mobilePickFile('.json,.txt,application/json,text/plain', true);
+      if (picked && picked.text) {
+        preview = await C('legado_preview_import_from_text', { rawText: picked.text });
+      }
+    } else {
+      preview = await C('legado_preview_import_from_file');
+    }
     if (preview) await legadoHandlePreviewedImport(preview);
     else legadoManageStatus.value = '';
   } catch (err) {

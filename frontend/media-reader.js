@@ -104,8 +104,8 @@ function mediaGetSavedComicPrefs() {
     invert: localStorage.getItem('xiyue_comic_invert') === 'true',
     brightness: Math.max(50, Math.min(140, Number(localStorage.getItem('xiyue_comic_brightness')) || 100)),
     rotate: 0,
-    hudVisible: true,
-    settingsOpen: false
+    settingsOpen: false,
+    actionsMenuOpen: false
   };
 }
 
@@ -368,6 +368,8 @@ function mediaCloseSession() {
   mediaOnlineLoadTicket++;
   mediaState.value = null;
   mediaClearBlobCache(false);
+  if (typeof H !== 'undefined') H.value = false;
+  if (typeof zo === 'function') zo();
   if (prev?.type === 'online-comic' && prev.bookId && mediaGetComicCacheConfig().autoReleaseOnExit) {
     C('comic_release_temp_images', { bookId: prev.bookId, keepUrls: null }).catch(() => {});
   }
@@ -416,9 +418,13 @@ async function mediaOpenComicInBrowser() {
   const url = mediaCurrentComicOriginUrl();
   if (!url) { F('当前漫画没有可打开的原网页地址'); return; }
   try {
-    await C('open_url_in_browser', { url });
+    const opened = await C('open_url_in_browser', { url });
+    if (opened === false) {
+      window.open(url, '_blank', 'noopener');
+    }
   } catch (err) {
-    F('浏览器打开失败：' + (err?.message || err));
+    try { window.open(url, '_blank', 'noopener'); }
+    catch { F('浏览器打开失败：' + (err?.message || err)); }
   }
 }
 
@@ -556,8 +562,8 @@ async function mediaLoadOnlineComicChapter(chapterIdx, forceRefresh = false, sta
     invert: prev?.invert ?? prefs.invert,
     brightness: prev?.brightness ?? prefs.brightness,
     rotate: prev?.rotate ?? 0,
-    hudVisible: prev?.hudVisible ?? true,
     settingsOpen: false,
+    actionsMenuOpen: false,
     retryingMap: {}
   };
   l.value = chapterIdx;
@@ -956,12 +962,28 @@ function mediaHandlePagedWheel(event) {
   mediaComicStep(event.deltaY > 0 ? 1 : -1, true);
 }
 
-function mediaToggleComicHud() {
+function mediaSetComicImmersive(immersive) {
   const st = mediaState.value;
   if (!st || (st.type !== 'comic' && st.type !== 'online-comic')) return;
-  const next = !st.hudVisible;
-  mediaState.value = { ...st, hudVisible: next, settingsOpen: next ? st.settingsOpen : false };
+  if (typeof zo === 'function') zo();
+  const nextHidden = !!immersive;
+  if (typeof H !== 'undefined') H.value = nextHidden;
+  if (nextHidden && (st.settingsOpen || st.actionsMenuOpen)) {
+    mediaState.value = { ...st, settingsOpen: false, actionsMenuOpen: false };
+  }
 }
+
+function mediaToggleComicHud() {
+  const currentlyHidden = typeof H !== 'undefined' ? !!H.value : false;
+  mediaSetComicImmersive(!currentlyHidden);
+}
+
+document.addEventListener('pointerdown', event => {
+  const st = mediaState.value;
+  if (!st?.actionsMenuOpen) return;
+  if (event.target instanceof Element && event.target.closest('.mihon-menu-wrap')) return;
+  mediaState.value = { ...st, actionsMenuOpen: false };
+}, true);
 
 document.addEventListener('keydown', event => {
   const st = mediaState.value;
@@ -1064,7 +1086,8 @@ function renderMediaReaderView() {
   const isRtl = mediaIsRtlMode(st.mode);
   const scaleType = st.scaleType || 'fit-screen';
   const bgMode = st.bgMode || 'theme';
-  const hudVisible = st.hudVisible !== false;
+  // Unified with global toolbar visibility H.value: hiding toolbar & comic immersive mode share one state!
+  const hudVisible = !(typeof H !== 'undefined' && H.value);
   const failedCount = isOnline ? Object.keys(st.failedUrls || {}).length : 0;
   const brightness = st.brightness || 100;
   const rotate = st.rotate || 0;
@@ -1093,33 +1116,68 @@ function renderMediaReaderView() {
         title: '批量重新拉取当前章节所有加载失败的漫画图片',
         onClick: mediaRetryAllFailedComicImages
       }, `重试失败页 (${failedCount})`) : null,
-      isOnline ? c('button', {
-        type: 'button', class: 'media-btn',
-        title: '在内置 WebView 窗口打开本章原网页（支持验证与自动同步 Cookie）',
-        onClick: mediaOpenComicInWebView
-      }, 'WebView 打开') : null,
-      isOnline ? c('button', {
-        type: 'button', class: 'media-btn',
-        title: '使用系统默认浏览器打开本章原网页',
-        onClick: mediaOpenComicInBrowser
-      }, '浏览器打开') : null,
-      isOnline ? c('button', {
-        type: 'button', class: 'media-btn',
-        title: '忽略缓存重新拉取当前话图片列表与图片',
-        onClick: () => mediaLoadOnlineComicChapter(st.chapterIndex, true)
-      }, '重拉本话') : null,
+      isOnline ? c('div', { class: 'mihon-menu-wrap' }, [
+        c('button', {
+          type: 'button',
+          class: ue(['media-btn', { active: !!st.actionsMenuOpen }]),
+          'aria-haspopup': 'menu',
+          'aria-expanded': String(!!st.actionsMenuOpen),
+          title: '章节操作：WebView 打开 / 浏览器打开 / 重拉本话',
+          onClick: e => {
+            e.stopPropagation();
+            if (typeof zo === 'function') zo();
+            mediaState.value = { ...st, actionsMenuOpen: !st.actionsMenuOpen, settingsOpen: false };
+          }
+        }, '更多操作 ▾'),
+        st.actionsMenuOpen ? c('div', { class: 'mihon-action-menu', role: 'menu' }, [
+          c('button', {
+            type: 'button', class: 'mihon-action-item', role: 'menuitem',
+            onClick: () => {
+              mediaState.value = { ...st, actionsMenuOpen: false };
+              mediaOpenComicInWebView();
+            }
+          }, [
+            c('span', { class: 'mihon-action-title' }, 'WebView 打开'),
+            c('span', { class: 'mihon-action-sub' }, '内置窗口查看原页并自动同步 Cookie')
+          ]),
+          c('button', {
+            type: 'button', class: 'mihon-action-item', role: 'menuitem',
+            onClick: () => {
+              mediaState.value = { ...st, actionsMenuOpen: false };
+              mediaOpenComicInBrowser();
+            }
+          }, [
+            c('span', { class: 'mihon-action-title' }, '浏览器打开'),
+            c('span', { class: 'mihon-action-sub' }, '在系统默认浏览器中打开本章链接')
+          ]),
+          c('button', {
+            type: 'button', class: 'mihon-action-item', role: 'menuitem',
+            onClick: () => {
+              mediaState.value = { ...st, actionsMenuOpen: false };
+              mediaLoadOnlineComicChapter(st.chapterIndex, true);
+            }
+          }, [
+            c('span', { class: 'mihon-action-title' }, '重拉本话'),
+            c('span', { class: 'mihon-action-sub' }, '跳过缓存重新抓取本话图集与图片')
+          ])
+        ]) : null
+      ]) : null,
       c('button', {
         type: 'button',
         class: ue(['media-btn', { active: !!st.settingsOpen }]),
         title: '打开 Mihon 风格漫画阅读设置（翻页模式 / 图片格式 / 背景 / 滤镜 / 缓存）',
-        onClick: () => { mediaState.value = { ...st, settingsOpen: !st.settingsOpen, hudVisible: true }; }
+        onClick: () => {
+          if (typeof zo === 'function') zo();
+          if (typeof H !== 'undefined') H.value = false;
+          mediaState.value = { ...st, settingsOpen: !st.settingsOpen, actionsMenuOpen: false };
+        }
       }, '⚙ 阅读设置'),
       c('button', {
         type: 'button',
         class: 'media-btn',
-        title: '隐藏上下菜单进入纯享沉浸模式（快捷键 H 或点击画面中央恢复）',
-        onClick: mediaToggleComicHud
-      }, '沉浸')
+        title: '一键隐藏顶部工具栏与漫画菜单进入沉浸模式（快捷键 H 或点击画面中央恢复）',
+        onClick: () => mediaSetComicImmersive(true)
+      }, '沉浸隐藏')
     ])
   ]);
 

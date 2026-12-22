@@ -9,7 +9,7 @@ assets = dist / 'assets'
 assets.mkdir(parents=True, exist_ok=True)
 
 reader_name = '不准时阅读'
-reader_version = 'v3.15.0 Mihon 漫画阅读与智能缓存版'
+reader_version = 'v3.16.0 移动端响应式、Android 构建与局域网同步版'
 
 s = (root / 'index.js').read_text('utf8')
 
@@ -62,7 +62,7 @@ function('Wo', 'Vo', "function Wo(d){if(!s.value||d.target.closest?.('a,button,i
 
 controls = (root / 'controls.js').read_text('utf-8-sig').strip()
 replace('c("div",{class:"reader-container"', controls + ',renderDocumentRibbon(),renderReaderInformation("header"),c("div",{class:"reader-container"')
-replace('],544),s.value?(R(),O("div",Mp', ',renderDisguiseDecoySheet(),renderBookPageChrome(),renderOnlineSwitchModal(),renderOnlineCacheModal(),renderDisguiseEditorModal()],544),renderReaderInformation("footer"),s.value||disguiseDecoyActive.value?(R(),O("div",Mp')
+replace('],544),s.value?(R(),O("div",Mp', ',renderDisguiseDecoySheet(),renderBookPageChrome(),renderOnlineSwitchModal(),renderOnlineCacheModal(),renderDisguiseEditorModal(),(typeof renderLanSyncModal==="function"?renderLanSyncModal():null)],544),renderReaderInformation("footer"),s.value||disguiseDecoyActive.value?(R(),O("div",Mp')
 replace('j(U.value.toFixed(0))+"%"', '(infEnabled.value?"全书 ":"本章 ")+j(U.value.toFixed(0))+"%"')
 
 buttons = (root / 'toolbar-buttons.js').read_text('utf-8-sig').strip()
@@ -113,12 +113,13 @@ replace("for(const p of box.querySelectorAll('.para,.md-body p,h2'))", "for(cons
 function('Ho', 'Uo', 'function Ho(d){v10Turn(d)}')
 replace('hidden:H.value&&t.value.autoHideToolbar&&s.value', 'hidden:H.value&&s.value')
 function('jo', 'Go', 'function jo(event){if(!t.value.autoHideToolbar||!s.value)return;const rect=b.value?.getBoundingClientRect();if(rect&&event&&(event.clientY<rect.top+16||event.clientY>rect.bottom-16)){H.value=false;Bs()}}')
+replace('function Bs(){clearTimeout(kt),kt=setTimeout(()=>{H.value=!0},2e3)}', 'function Bs(){clearTimeout(kt),kt=setTimeout(()=>{if(typeof mediaState!=="undefined"&&(mediaState.value?.settingsOpen||mediaState.value?.actionsMenuOpen))return;H.value=!0},2e3)}')
 replace('s.value?(R(),O("button",{key:904,class:"btn icon-btn",onClick:advOpen,', 's.value?(R(),O("button",{key:906,class:"btn icon-btn",onClick:v12ToggleOptimization,title:t.value.pageTurnOptimization===false?"翻页优化已关闭，点击开启":"翻页优化已开启，点击关闭","aria-label":"翻页优化","aria-pressed":String(t.value.pageTurnOptimization!==false),style:t.value.pageTurnOptimization!==false?"background:#9b7b4233;border-radius:7px":""},[c("svg",{width:"18",height:"18",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.6","stroke-linecap":"round"},[c("path",{d:"M4 4h16M4 20h16M7 8h10M7 12h10M7 16h10"})])],8,["title","aria-pressed","style"])):ce("",true),s.value?(R(),O("button",{key:904,class:"btn icon-btn",onClick:advOpen,')
 
 ui_css = json.dumps('\n'.join((root / name).read_text('utf8') for name in (
     'interface.css', 'preferences.css', 'reader-v15.css', 'reader-v16.css',
     'bookmark-menu.css', 'ebook-reader.css', 'opening-progress.css',
-    'cache-manager.css', 'document-view.css', 'book-page-mode.css', 'legado-sources.css', 'media-reader.css', 'ui-polish.css'
+    'cache-manager.css', 'document-view.css', 'book-page-mode.css', 'legado-sources.css', 'media-reader.css', 'ui-polish.css', 'mobile-responsive.css', 'lan-sync.css'
 )), ensure_ascii=False)
 s += '\n{const sheet=document.createElement("style");sheet.textContent=' + ui_css + ';document.head.append(sheet)}'
 
@@ -135,7 +136,7 @@ for extension in (
     'theme-library.js', 'toolbar-settings.js', 'reader-sidebar.js', 'reader-home.js', 'reader-information.js', 'bookmark-menu.js',
     'ebook-structure.js', 'ebook-reader.js', 'ebook-storage.js', 'ebook-repair.js', 'ebook-views.js', 'ebook-assets.js',
     'section-cache.js', 'epub-sections.js', 'kindle-sections.js', 'section-reader-session.js', 'txt-reader.js',
-    'opening-progress.js', 'cache-policy.js', 'cache-manager.js', 'bookshelf-manager.js', 'legado-sources.js', 'legado-explore.js', 'media-reader.js', 'window-size-memory.js', 'home-annotations.js', 'zh-convert.js', 'updater-ui.js', 'ui-motion.js', 'native-disk-ebook.js'
+    'opening-progress.js', 'cache-policy.js', 'cache-manager.js', 'bookshelf-manager.js', 'legado-sources.js', 'legado-explore.js', 'media-reader.js', 'window-size-memory.js', 'home-annotations.js', 'zh-convert.js', 'updater-ui.js', 'ui-motion.js', 'mobile-touch.js', 'lan-sync.js', 'native-disk-ebook.js'
 ):
     replace('function N(d){', (root / extension).read_text('utf8') + '\nfunction N(d){')
 
@@ -177,6 +178,7 @@ function('Xo', 'Ji', '''function Xo(event){
     if(typeof legadoDebugModal!=='undefined'&&legadoDebugModal.value){event.preventDefault();legadoDebugModal.value=null;return}
     if(typeof legadoComicDebugModal!=='undefined'&&legadoComicDebugModal.value){event.preventDefault();legadoComicDebugModal.value=null;return}
     if(typeof homeShowcasePickerOpen!=='undefined'&&homeShowcasePickerOpen.value){event.preventDefault();homeShowcasePickerOpen.value=false;return}
+    if(typeof mediaState!=='undefined'&&mediaState.value?.actionsMenuOpen){event.preventDefault();mediaState.value={...mediaState.value,actionsMenuOpen:false};return}
     if(typeof mediaState!=='undefined'&&mediaState.value?.settingsOpen){event.preventDefault();mediaState.value={...mediaState.value,settingsOpen:false};return}
     if(typeof legadoImportPicker!=='undefined'&&legadoImportPicker.value&&!legadoImportPicker.value.committing){event.preventDefault();legadoImportPicker.value=null;return}
     if(typeof legadoEditSource!=='undefined'&&legadoEditSource.value){event.preventDefault();legadoEditSource.value=null;return}
@@ -285,7 +287,15 @@ async function Be() {
   const opening=beginBookOpening("系统选书与读取","",true);
   de.value=true;
   try {
-    const book=await C("open_book",{encoding:t.value.defaultEncoding||"auto"});
+    let book=null;
+    if (window.__buzhunshiIsAndroid && typeof window.mobilePickFile==="function") {
+      const picked=await window.mobilePickFile(".txt,.md,.markdown,.epub,.mobi,.azw3,.awz3,.pdf,.cbz,.zip,.fb2,.html,.htm,.rtf,.docx",false);
+      if (picked && picked.bytes?.length) {
+        book=await C("open_book_from_bytes",{filename:picked.name||"book.txt",bytes:picked.bytes,encoding:t.value.defaultEncoding||"auto"});
+      }
+    } else {
+      book=await C("open_book",{encoding:t.value.defaultEncoding||"auto"});
+    }
     if (book?.directDiskEbook) {
       await openDirectDiskEbook(book,undefined,opening);
       return;
@@ -403,6 +413,10 @@ c("button",{class:"btn icon-btn ebook-open-icon","data-suite-id":"原生电子�
   c("svg",{width:"18",height:"18",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.65","stroke-linecap":"round","stroke-linejoin":"round"},[
     c("path",{d:"M3 5c4-1 6 0 9 2 3-2 5-3 9-2v13c-4-1-6 0-9 2-3-2-5-3-9-2z M12 7v13 M6 9l3 1 M15 10l3-1"})
   ])
+]),c("button",{class:"btn icon-btn","data-suite-id":"局域网同步",title:"局域网同步（Windows ↔ Android 书架与书源）","aria-label":"局域网同步",onClick:()=>typeof openLanSyncModal==="function"&&openLanSyncModal()},[
+  c("svg",{width:"18",height:"18",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.65","stroke-linecap":"round","stroke-linejoin":"round"},[
+    c("path",{d:"M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"})
+  ])
 ]),c("button",{class:"btn icon-btn","data-suite-id":"阅读设置"''')
 replace('j(i.value[l.value]?.title||"")', 'j(typeof zhConvertText==="function"?zhConvertText(currentReaderChapterTitle()):currentReaderChapterTitle())')
 replace('O("span",ep,j(typeof zhConvertText==="function"?zhConvertText(currentReaderChapterTitle()):currentReaderChapterTitle()),1)):ce("",!0)]),c("div",tp', 'O("span",ep,j(typeof zhConvertText==="function"?zhConvertText(currentReaderChapterTitle()):currentReaderChapterTitle()),1)):ce("",!0),renderEbookModeToggle(),renderOnlineReaderControls(),renderZhConvertButton()]),renderHomeToolbarTabs(),c("div",tp')
@@ -433,7 +447,7 @@ s = (root / 'ebook-vendor' / 'parsers.js').read_text('utf8') + '\n' + s
 <html lang="zh-CN" class="app-booting">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
   <title>不准时阅读</title>
   <script type="module" crossorigin src="/assets/index.js"></script>
   <link rel="stylesheet" crossorigin href="/assets/index.css">

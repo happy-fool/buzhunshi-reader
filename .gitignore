@@ -6,8 +6,10 @@
 
 # Packaged release executables & archives (uploaded to GitHub Releases instead of git history)
 /交付/*.exe
+/交付/*.apk
 /交付/*.zip
 *.exe
+*.apk
 *.zip
 *.pdb
 
