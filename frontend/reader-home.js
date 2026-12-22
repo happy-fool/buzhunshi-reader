@@ -612,8 +612,7 @@ function renderReaderHome() {
       typeof renderLegadoDebugModal === 'function' ? renderLegadoDebugModal() : null,
       typeof renderLegadoComicDebugModal === 'function' ? renderLegadoComicDebugModal() : null,
       typeof renderLegadoImportPickerModal === 'function' ? renderLegadoImportPickerModal() : null,
-      typeof renderShelfEditModal === 'function' ? renderShelfEditModal() : null,
-      typeof renderLanSyncModal === 'function' ? renderLanSyncModal() : null
+      typeof renderShelfEditModal === 'function' ? renderShelfEditModal() : null
     ])
   ], -2));
 }

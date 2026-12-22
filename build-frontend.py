@@ -9,7 +9,7 @@ assets = dist / 'assets'
 assets.mkdir(parents=True, exist_ok=True)
 
 reader_name = '不准时阅读'
-reader_version = 'v3.16.0 移动端响应式、Android 构建与局域网同步版'
+reader_version = 'v3.16.1 白屏修复与 Android 图标完善版'
 
 s = (root / 'index.js').read_text('utf8')
 
@@ -62,7 +62,7 @@ function('Wo', 'Vo', "function Wo(d){if(!s.value||d.target.closest?.('a,button,i
 
 controls = (root / 'controls.js').read_text('utf-8-sig').strip()
 replace('c("div",{class:"reader-container"', controls + ',renderDocumentRibbon(),renderReaderInformation("header"),c("div",{class:"reader-container"')
-replace('],544),s.value?(R(),O("div",Mp', ',renderDisguiseDecoySheet(),renderBookPageChrome(),renderOnlineSwitchModal(),renderOnlineCacheModal(),renderDisguiseEditorModal(),(typeof renderLanSyncModal==="function"?renderLanSyncModal():null)],544),renderReaderInformation("footer"),s.value||disguiseDecoyActive.value?(R(),O("div",Mp')
+replace('],544),s.value?(R(),O("div",Mp', ',renderDisguiseDecoySheet(),renderBookPageChrome(),renderOnlineSwitchModal(),renderOnlineCacheModal(),renderDisguiseEditorModal(),(typeof renderLanSyncModal==="function"?renderLanSyncModal():ce("",true))],544),renderReaderInformation("footer"),s.value||disguiseDecoyActive.value?(R(),O("div",Mp')
 replace('j(U.value.toFixed(0))+"%"', '(infEnabled.value?"全书 ":"本章 ")+j(U.value.toFixed(0))+"%"')
 
 buttons = (root / 'toolbar-buttons.js').read_text('utf-8-sig').strip()

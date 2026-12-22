@@ -1018,6 +1018,11 @@ async function lanSyncStartScanner() {
    6. Render LAN Sync Modal, Pre-Merge Diff Preview Modal & Settings Entry
    -------------------------------------------------------------------------- */
 function renderLanSyncModal() {
+  const lh = (tag, props, children) => c(
+    tag,
+    props,
+    Array.isArray(children) ? children.filter(x => x != null && x !== false) : children
+  );
   const nodes = [];
 
   // A) Main LAN Sync Dialog
@@ -1027,62 +1032,63 @@ function renderLanSyncModal() {
     const pairedPeers = peers.filter(p => p.paired);
     const discoveredPeers = peers.filter(p => !p.paired);
 
-    nodes.push(c('div', {
+    nodes.push(lh('div', {
+      key: 'lan-main-mask',
       class: 'legado-modal-mask lan-sync-mask',
       onClick: e => { if (e.target === e.currentTarget) lanSyncModalOpen.value = false; }
     }, [
-      c('div', { class: 'legado-modal lan-sync-modal', role: 'dialog', 'aria-label': '局域网书架与书源同步' }, [
-        c('header', { class: 'legado-modal-head' }, [
-          c('div', { class: 'lan-head-title' }, [
-            c('h3', null, '局域网同步（Windows ↔ Android）'),
-            st?.running ? c('span', { class: 'lan-status-badge is-online' }, `在线 · ${st.localIp}:${st.wsPort}`) : c('span', { class: 'lan-status-badge' }, '启动中…')
+      lh('div', { class: 'legado-modal lan-sync-modal', role: 'dialog', 'aria-label': '局域网书架与书源同步' }, [
+        lh('header', { class: 'legado-modal-head' }, [
+          lh('div', { class: 'lan-head-title' }, [
+            lh('h3', null, '局域网同步（Windows ↔ Android）'),
+            st?.running ? lh('span', { class: 'lan-status-badge is-online' }, `在线 · ${st.localIp}:${st.wsPort}`) : lh('span', { class: 'lan-status-badge' }, '启动中…')
           ]),
-          c('button', { type: 'button', class: 'legado-modal-close', 'aria-label': '关闭', onClick: () => { lanSyncModalOpen.value = false; } }, '×')
+          lh('button', { type: 'button', class: 'legado-modal-close', 'aria-label': '关闭', onClick: () => { lanSyncModalOpen.value = false; } }, '×')
         ]),
-        c('div', { class: 'legado-modal-body lan-sync-body' }, [
-          lanSyncError.value ? c('div', { class: 'lan-sync-alert' }, lanSyncError.value) : null,
+        lh('div', { class: 'legado-modal-body lan-sync-body' }, [
+          lanSyncError.value ? lh('div', { class: 'lan-sync-alert' }, lanSyncError.value) : null,
 
           // Card 1: This Device + QR Code + 6-Digit PIN
-          c('section', { class: 'lan-card lan-identity-card' }, [
-            c('div', { class: 'lan-qr-col' }, [
-              st?.pairUri ? lanSyncRenderQrSvg(st.pairUri) : c('div', { class: 'lan-qr-placeholder' }, '生成中…'),
-              c('span', { class: 'lan-qr-cap' }, '扫码一键配对')
+          lh('section', { class: 'lan-card lan-identity-card' }, [
+            lh('div', { class: 'lan-qr-col' }, [
+              st?.pairUri ? lanSyncRenderQrSvg(st.pairUri) : lh('div', { class: 'lan-qr-placeholder' }, '生成中…'),
+              lh('span', { class: 'lan-qr-cap' }, '扫码一键配对')
             ]),
-            c('div', { class: 'lan-info-col' }, [
-              c('div', { class: 'lan-field-row' }, [
-                c('label', { class: 'lan-field-label' }, '本机名称'),
-                c('div', { class: 'lan-inline-input' }, [
-                  c('input', {
+            lh('div', { class: 'lan-info-col' }, [
+              lh('div', { class: 'lan-field-row' }, [
+                lh('label', { class: 'lan-field-label' }, '本机名称'),
+                lh('div', { class: 'lan-inline-input' }, [
+                  lh('input', {
                     type: 'text',
                     value: lanSyncDeviceNameDraft.value,
                     maxlength: 32,
                     onInput: e => { lanSyncDeviceNameDraft.value = e.target.value; }
                   }),
-                  c('button', { type: 'button', class: 'legado-link-btn', onClick: lanSyncSaveDeviceName }, '保存')
+                  lh('button', { type: 'button', class: 'legado-link-btn', onClick: lanSyncSaveDeviceName }, '保存')
                 ])
               ]),
-              c('div', { class: 'lan-pin-box' }, [
-                c('div', null, [
-                  c('span', { class: 'lan-field-label' }, '6 位配对码'),
-                  c('div', { class: 'lan-pin-digits' }, st?.pin || '------')
+              lh('div', { class: 'lan-pin-box' }, [
+                lh('div', null, [
+                  lh('span', { class: 'lan-field-label' }, '6 位配对码'),
+                  lh('div', { class: 'lan-pin-digits' }, st?.pin || '------')
                 ]),
-                c('button', { type: 'button', class: 'legado-link-btn', onClick: lanSyncDoRefreshPin }, '刷新配对码')
+                lh('button', { type: 'button', class: 'legado-link-btn', onClick: lanSyncDoRefreshPin }, '刷新配对码')
               ]),
-              c('p', { class: 'lan-meta-line' }, st ? `本机局域网地址：${st.localIp}:${st.wsPort}（快速配对码：${st.localIp}#${st.pin}）` : '正在探测局域网网卡…'),
-              c('div', { class: 'lan-action-row' }, [
-                c('button', {
+              lh('p', { class: 'lan-meta-line' }, st ? `本机局域网地址：${st.localIp}:${st.wsPort}（快速配对码：${st.localIp}#${st.pin}）` : '正在探测局域网网卡…'),
+              lh('div', { class: 'lan-action-row' }, [
+                lh('button', {
                   type: 'button',
                   class: 'home-primary lan-sync-now-btn',
                   disabled: lanSyncPushing.value || !pairedPeers.length,
                   onClick: () => lanSyncPushNow(null, false)
                 }, lanSyncPushing.value ? '同步中…' : `立即双向同步（${pairedPeers.length} 台已配对）`),
-                c('button', {
+                lh('button', {
                   type: 'button',
                   class: 'legado-link-btn',
                   disabled: lanSyncRescanning.value,
                   onClick: lanSyncDoRescan
                 }, lanSyncRescanning.value ? '四通道扫描中…' : '重新扫描'),
-                c('button', {
+                lh('button', {
                   type: 'button',
                   class: 'legado-link-btn',
                   onClick: lanSyncStartScanner
@@ -1092,19 +1098,19 @@ function renderLanSyncModal() {
           ]),
 
           // Card 2: Manual IP#PIN Pair Input
-          c('section', { class: 'lan-card' }, [
-            c('div', { class: 'lan-card-head' }, [
-              c('h4', null, '手动配对（支持跨网段 / 路由器隔离兜底）')
+          lh('section', { class: 'lan-card' }, [
+            lh('div', { class: 'lan-card-head' }, [
+              lh('h4', null, '手动配对（支持跨网段 / 路由器隔离兜底）')
             ]),
-            c('div', { class: 'lan-inline-input' }, [
-              c('input', {
+            lh('div', { class: 'lan-inline-input' }, [
+              lh('input', {
                 type: 'text',
                 placeholder: '输入对方「IP#6位配对码」，如 192.168.1.10#123456',
                 value: lanSyncManualInput.value,
                 onInput: e => { lanSyncManualInput.value = e.target.value; },
                 onKeydown: e => { if (e.key === 'Enter') lanSyncSubmitManualPair(); }
               }),
-              c('button', {
+              lh('button', {
                 type: 'button',
                 class: 'legado-link-btn active',
                 disabled: lanSyncBusy.value,
@@ -1114,38 +1120,38 @@ function renderLanSyncModal() {
           ]),
 
           // Card 3: Paired & Discovered Peers
-          c('section', { class: 'lan-card' }, [
-            c('div', { class: 'lan-card-head' }, [
-              c('h4', null, `局域网设备（已配对 ${pairedPeers.length} · 发现 ${discoveredPeers.length}）`),
+          lh('section', { class: 'lan-card' }, [
+            lh('div', { class: 'lan-card-head' }, [
+              lh('h4', null, `局域网设备（已配对 ${pairedPeers.length} · 发现 ${discoveredPeers.length}）`),
               lanSyncPendingEnvelopes.value.length
-                ? c('button', {
+                ? lh('button', {
                     type: 'button',
                     class: 'legado-link-btn active',
                     onClick: () => { lanSyncActiveReview.value = lanSyncPendingEnvelopes.value[0]; }
                   }, `查看待合并同步包 (${lanSyncPendingEnvelopes.value.length})`)
                 : null
             ]),
-            peers.length ? c('ul', { class: 'lan-peer-list' }, peers.map(peer => {
+            peers.length ? lh('ul', { class: 'lan-peer-list' }, peers.map(peer => {
               const isPickingPin = lanSyncPairPeer.value?.deviceId === peer.deviceId;
-              return c('li', { key: peer.deviceId, class: ue(['lan-peer-item', { paired: peer.paired }]) }, [
-                c('div', { class: 'lan-peer-info' }, [
-                  c('strong', null, peer.deviceName),
-                  c('span', { class: 'lan-peer-sub' }, `${peer.host}:${peer.port} · ${peer.paired ? '已配对（HMAC 签名）' : `发现通道：${peer.source}`}`)
+              return lh('li', { key: peer.deviceId, class: ue(['lan-peer-item', { paired: peer.paired }]) }, [
+                lh('div', { class: 'lan-peer-info' }, [
+                  lh('strong', null, peer.deviceName),
+                  lh('span', { class: 'lan-peer-sub' }, `${peer.host}:${peer.port} · ${peer.paired ? '已配对（HMAC 签名）' : `发现通道：${peer.source}`}`)
                 ]),
-                c('div', { class: 'lan-peer-actions' }, peer.paired ? [
-                  c('button', {
+                lh('div', { class: 'lan-peer-actions' }, peer.paired ? [
+                  lh('button', {
                     type: 'button',
                     class: 'legado-link-btn active',
                     disabled: lanSyncPushing.value,
                     onClick: () => lanSyncPushNow(peer.deviceId, false)
                   }, '同步'),
-                  c('button', {
+                  lh('button', {
                     type: 'button',
                     class: 'legado-link-btn danger',
                     onClick: () => lanSyncDoUnpair(peer.deviceId)
                   }, '解绑')
                 ] : (isPickingPin ? [
-                  c('input', {
+                  lh('input', {
                     type: 'text',
                     class: 'lan-pin-mini-input',
                     placeholder: '输入对方 6 位 PIN',
@@ -1154,32 +1160,32 @@ function renderLanSyncModal() {
                     onInput: e => { lanSyncPairPinDraft.value = e.target.value; },
                     onKeydown: e => { if (e.key === 'Enter') lanSyncDoPair(peer.host, peer.port, lanSyncPairPinDraft.value); }
                   }),
-                  c('button', {
+                  lh('button', {
                     type: 'button',
                     class: 'legado-link-btn active',
                     disabled: lanSyncBusy.value,
                     onClick: () => lanSyncDoPair(peer.host, peer.port, lanSyncPairPinDraft.value)
                   }, '确认'),
-                  c('button', {
+                  lh('button', {
                     type: 'button',
                     class: 'legado-link-btn',
                     onClick: () => { lanSyncPairPeer.value = null; }
                   }, '取消')
                 ] : [
-                  c('button', {
+                  lh('button', {
                     type: 'button',
                     class: 'legado-link-btn active',
                     onClick: () => { lanSyncPairPeer.value = peer; lanSyncPairPinDraft.value = ''; }
                   }, '配对')
                 ]))
               ]);
-            })) : c('p', { class: 'lan-empty-hint' }, '暂未发现其他设备。请确认手机与电脑连接在同一 Wi-Fi 下，并都在「不准时阅读」中打开此界面；如遇路由器 AP 隔离，可直接用上方扫码或 IP#PIN 手动配对。')
+            })) : lh('p', { class: 'lan-empty-hint' }, '暂未发现其他设备。请确认手机与电脑连接在同一 Wi-Fi 下，并都在「不准时阅读」中打开此界面；如遇路由器 AP 隔离，可直接用上方扫码或 IP#PIN 手动配对。')
           ]),
 
           // Card 4: Sync Options & Logs
-          c('section', { class: 'lan-card lan-options-card' }, [
-            c('label', { class: 'lan-toggle-row' }, [
-              c('input', {
+          lh('section', { class: 'lan-card lan-options-card' }, [
+            lh('label', { class: 'lan-toggle-row' }, [
+              lh('input', {
                 type: 'checkbox',
                 checked: lanSyncIncludeSources.value,
                 onChange: e => {
@@ -1187,10 +1193,10 @@ function renderLanSyncModal() {
                   localStorage.setItem('xiyue_lan_include_sources', e.target.checked ? '1' : '0');
                 }
               }),
-              c('span', null, '同步 Legado 书源 / 图源列表（按网址无损合并，保留收藏与置顶）')
+              lh('span', null, '同步 Legado 书源 / 图源列表（按网址无损合并，保留收藏与置顶）')
             ]),
-            c('label', { class: 'lan-toggle-row' }, [
-              c('input', {
+            lh('label', { class: 'lan-toggle-row' }, [
+              lh('input', {
                 type: 'checkbox',
                 checked: lanSyncConfirmMerge.value,
                 onChange: e => {
@@ -1198,10 +1204,10 @@ function renderLanSyncModal() {
                   localStorage.setItem('xiyue_lan_confirm_merge', e.target.checked ? '1' : '0');
                 }
               }),
-              c('span', null, '接收对方数据时先弹出差异预览确认（推荐，防止误覆盖）')
+              lh('span', null, '接收对方数据时先弹出差异预览确认（推荐，防止误覆盖）')
             ]),
-            c('label', { class: 'lan-toggle-row' }, [
-              c('input', {
+            lh('label', { class: 'lan-toggle-row' }, [
+              lh('input', {
                 type: 'checkbox',
                 checked: lanSyncAutoPush.value,
                 onChange: e => {
@@ -1209,17 +1215,17 @@ function renderLanSyncModal() {
                   localStorage.setItem('xiyue_lan_auto_push', e.target.checked ? '1' : '0');
                 }
               }),
-              c('span', null, '书架 / 进度变动时自动向已配对设备推送同步（默认关闭）')
+              lh('span', null, '书架 / 进度变动时自动向已配对设备推送同步（默认关闭）')
             ]),
-            c('div', { class: 'lan-logs-toggle' }, [
-              c('button', {
+            lh('div', { class: 'lan-logs-toggle' }, [
+              lh('button', {
                 type: 'button',
                 class: 'legado-link-btn',
                 onClick: () => { lanSyncLogsOpen.value = !lanSyncLogsOpen.value; }
               }, lanSyncLogsOpen.value ? '收起同步日志' : `查看同步诊断日志 (${st?.logs?.length || 0})`)
             ]),
             lanSyncLogsOpen.value && st?.logs?.length
-              ? c('pre', { class: 'lan-log-box' }, st.logs.join('\n'))
+              ? lh('pre', { class: 'lan-log-box' }, st.logs.join('\n'))
               : null
           ])
         ])
@@ -1227,35 +1233,36 @@ function renderLanSyncModal() {
     ]));
   }
 
-  // B) Pre-Merge Diff Review Modal (can appear even when main LAN sync modal is closed!)
+  // B) Pre-Merge Diff Review Modal
   if (lanSyncActiveReview.value) {
     const { envelope, diff } = lanSyncActiveReview.value;
-    nodes.push(c('div', {
+    nodes.push(lh('div', {
+      key: 'lan-diff-mask',
       class: 'legado-modal-mask lan-diff-mask',
       onClick: e => { if (e.target === e.currentTarget) lanSyncRejectActiveReview(); }
     }, [
-      c('div', { class: 'legado-modal lan-diff-modal', role: 'dialog', 'aria-label': '同步差异预览确认' }, [
-        c('header', { class: 'legado-modal-head' }, [
-          c('h3', null, `收到来自「${envelope.fromDeviceName}」的同步请求`),
-          c('button', { type: 'button', class: 'legado-modal-close', onClick: lanSyncRejectActiveReview }, '×')
+      lh('div', { class: 'legado-modal lan-diff-modal', role: 'dialog', 'aria-label': '同步差异预览确认' }, [
+        lh('header', { class: 'legado-modal-head' }, [
+          lh('h3', null, `收到来自「${envelope.fromDeviceName}」的同步请求`),
+          lh('button', { type: 'button', class: 'legado-modal-close', onClick: lanSyncRejectActiveReview }, '×')
         ]),
-        c('div', { class: 'legado-modal-body' }, [
-          c('p', { class: 'lan-meta-line', style: 'margin-top:0' }, `来源地址：${envelope.fromHost}:${envelope.fromPort} · 签名校验通过（HMAC-SHA256）· 无损合并不会删除本机任何书籍或书源`),
-          c('div', { class: 'lan-diff-grid' }, [
-            c('div', { class: 'lan-diff-stat' }, [c('strong', null, `+${diff.newOnlineBooks}`), c('span', null, '新增在线书籍')]),
-            c('div', { class: 'lan-diff-stat' }, [c('strong', null, `${diff.updatedProgress}`), c('span', null, '阅读进度更新')]),
-            c('div', { class: 'lan-diff-stat' }, [c('strong', null, `+${diff.newSources + diff.updatedSources}`), c('span', null, '书源新增/更新')]),
-            c('div', { class: 'lan-diff-stat' }, [c('strong', null, `+${diff.newMarks}`), c('span', null, '新增批注高亮')])
+        lh('div', { class: 'legado-modal-body' }, [
+          lh('p', { class: 'lan-meta-line', style: 'margin-top:0' }, `来源地址：${envelope.fromHost}:${envelope.fromPort} · 签名校验通过（HMAC-SHA256）· 无损合并不会删除本机任何书籍或书源`),
+          lh('div', { class: 'lan-diff-grid' }, [
+            lh('div', { class: 'lan-diff-stat' }, [lh('strong', null, `+${diff.newOnlineBooks}`), lh('span', null, '新增在线书籍')]),
+            lh('div', { class: 'lan-diff-stat' }, [lh('strong', null, `${diff.updatedProgress}`), lh('span', null, '阅读进度更新')]),
+            lh('div', { class: 'lan-diff-stat' }, [lh('strong', null, `+${diff.newSources + diff.updatedSources}`), lh('span', null, '书源新增/更新')]),
+            lh('div', { class: 'lan-diff-stat' }, [lh('strong', null, `+${diff.newMarks}`), lh('span', null, '新增批注高亮')])
           ]),
           diff.bookSamples?.length
-            ? c('ul', { class: 'lan-diff-samples' }, diff.bookSamples.map((line, i) => c('li', { key: i }, line)))
+            ? lh('ul', { class: 'lan-diff-samples' }, diff.bookSamples.map((line, i) => lh('li', { key: i }, line)))
             : null,
           diff.remoteOnlyLocalBooks > 0
-            ? c('p', { class: 'lan-empty-hint' }, `注：对方另有 ${diff.remoteOnlyLocalBooks} 本仅存放在对方磁盘的本地文件，将自动跳过死路径（若本机已导入同名同大小文件，则会自动同步进度与批注）。`)
+            ? lh('p', { class: 'lan-empty-hint' }, `注：对方另有 ${diff.remoteOnlyLocalBooks} 本仅存放在对方磁盘的本地文件，将自动跳过死路径（若本机已导入同名同大小文件，则会自动同步进度与批注）。`)
             : null,
-          c('div', { class: 'lan-action-row', style: 'justify-content:flex-end;margin-top:16px' }, [
-            c('button', { type: 'button', class: 'legado-link-btn', onClick: lanSyncRejectActiveReview }, '暂不合并'),
-            c('button', {
+          lh('div', { class: 'lan-action-row', style: 'justify-content:flex-end;margin-top:16px' }, [
+            lh('button', { type: 'button', class: 'legado-link-btn', onClick: lanSyncRejectActiveReview }, '暂不合并'),
+            lh('button', {
               type: 'button',
               class: 'home-primary',
               disabled: lanSyncBusy.value,
@@ -1269,31 +1276,32 @@ function renderLanSyncModal() {
 
   // C) Dedicated QR Camera Scanner Modal
   if (lanSyncScannerOpen.value) {
-    nodes.push(c('div', {
+    nodes.push(lh('div', {
+      key: 'lan-scanner-mask',
       class: 'legado-modal-mask lan-scanner-mask',
       onClick: e => { if (e.target === e.currentTarget) lanSyncStopScanner(); }
     }, [
-      c('div', { class: 'legado-modal lan-scanner-modal', role: 'dialog', 'aria-label': '扫码配对' }, [
-        c('header', { class: 'legado-modal-head' }, [
-          c('h3', null, '扫描局域网同步二维码'),
-          c('button', { type: 'button', class: 'legado-modal-close', onClick: lanSyncStopScanner }, '×')
+      lh('div', { class: 'legado-modal lan-scanner-modal', role: 'dialog', 'aria-label': '扫码配对' }, [
+        lh('header', { class: 'legado-modal-head' }, [
+          lh('h3', null, '扫描局域网同步二维码'),
+          lh('button', { type: 'button', class: 'legado-modal-close', onClick: lanSyncStopScanner }, '×')
         ]),
-        c('div', { class: 'legado-modal-body lan-scanner-body' }, [
-          c('div', { class: 'lan-scanner-viewport' }, [
-            c('video', { id: 'lan-qr-scanner-video', playsinline: true, muted: true, autoplay: true }),
-            c('div', { class: 'lan-scanner-frame', 'aria-hidden': 'true' })
+        lh('div', { class: 'legado-modal-body lan-scanner-body' }, [
+          lh('div', { class: 'lan-scanner-viewport' }, [
+            lh('video', { id: 'lan-qr-scanner-video', playsinline: true, muted: true, autoplay: true }),
+            lh('div', { class: 'lan-scanner-frame', 'aria-hidden': 'true' })
           ]),
-          lanSyncScannerHint.value ? c('p', { class: 'lan-meta-line' }, lanSyncScannerHint.value) : null,
-          lanSyncScannerError.value ? c('div', { class: 'lan-sync-alert' }, lanSyncScannerError.value) : null,
-          c('div', { class: 'lan-action-row', style: 'justify-content:flex-end;margin-top:10px' }, [
-            c('button', { type: 'button', class: 'legado-link-btn', onClick: lanSyncStopScanner }, '关闭扫码')
+          lanSyncScannerHint.value ? lh('p', { class: 'lan-meta-line' }, lanSyncScannerHint.value) : null,
+          lanSyncScannerError.value ? lh('div', { class: 'lan-sync-alert' }, lanSyncScannerError.value) : null,
+          lh('div', { class: 'lan-action-row', style: 'justify-content:flex-end;margin-top:10px' }, [
+            lh('button', { type: 'button', class: 'legado-link-btn', onClick: lanSyncStopScanner }, '关闭扫码')
           ])
         ])
       ])
     ]));
   }
 
-  return nodes.length ? c('div', { class: 'lan-sync-portal' }, nodes) : null;
+  return nodes.length ? (R(), O('div', { class: 'lan-sync-portal', key: 'lan-sync-portal' }, nodes, -2)) : ce('', true);
 }
 
 function showLanSyncSettingsTab(host) {
