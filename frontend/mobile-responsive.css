@@ -29,6 +29,19 @@ html.is-android-mobile .toolbar [data-suite-id="文档视图"] {
   display: none !important;
 }
 
+/* Mobile & Android: hide right-side scrollbar track so left/right reading margins are 100% symmetrical */
+html.is-android-mobile .reader-container,
+html.is-touch .reader-container {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+html.is-android-mobile .reader-container::-webkit-scrollbar,
+html.is-touch .reader-container::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}
+
 /* Comic pinch/double-tap zoom transition */
 .media-comic-img.is-pinch-zoomed,
 .media-comic-img-fit.is-pinch-zoomed {
@@ -226,14 +239,63 @@ html.is-android-mobile .toolbar [data-suite-id="文档视图"] {
   /* ------------------------------------------------------------------------
      4. Novel Reader, Book Page Mode & Selection Popup
      ------------------------------------------------------------------------ */
-  .chapter-progress {
-    padding: 6px 8px calc(6px + var(--safe-bottom)) !important;
-    gap: 6px !important;
+  .reader-container {
+    scrollbar-width: none !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
+  .reader-container::-webkit-scrollbar {
+    width: 0 !important;
+    height: 0 !important;
+    display: none !important;
+  }
+  .app:not(.document-view):not(.book-page-mode) .reader-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    box-sizing: border-box !important;
+  }
+  .chapter-progress {
+    padding: 8px 10px calc(10px + var(--safe-bottom)) !important;
+    height: auto !important;
+    min-height: 46px !important;
+    gap: 8px !important;
+    align-items: center !important;
+    flex-wrap: nowrap !important;
+    box-sizing: border-box !important;
+  }
+  .chapter-progress .nav-btn,
   .chapter-progress .nav-text-btn {
-    min-height: 36px;
-    padding: 4px 8px !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    min-width: auto !important;
+    padding: 0 7px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    border-radius: 8px !important;
     font-size: 12px !important;
+    line-height: 1 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+    flex: 0 0 auto !important;
+  }
+  .chapter-progress .nav-text-btn[aria-label="切换进度范围"] {
+    padding: 0 9px !important;
+    border-radius: 999px !important;
+    background: color-mix(in srgb, var(--reader-accent) 13%, transparent) !important;
+    color: var(--reader-accent) !important;
+    font-weight: 600 !important;
+    font-size: 11.5px !important;
+  }
+  .chapter-progress .progress-slider {
+    flex: 1 1 auto !important;
+    min-width: 48px !important;
+    margin: 0 !important;
   }
   .ann-selection-popup.ann-selection-popup {
     max-width: calc(100vw - 16px) !important;

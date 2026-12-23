@@ -261,8 +261,11 @@ fn score_ipv4(name: &str, ip: Ipv4Addr) -> i32 {
     if o[0] == 192 && o[1] == 168 {
         score += 25;
     }
-    if o[3] != 1 {
-        score += 15;
+    // Host-only virtual adapters (VMnet1/VMnet8/Windows Mobile Hotspot) almost always use .1
+    if o[3] == 1 {
+        score -= 85;
+    } else {
+        score += 20;
     }
     if is_virtual_or_cellular_name(name) {
         score -= 220;
@@ -300,20 +303,53 @@ pub(crate) fn pick_best_peer_ipv4(local_ip: Option<Ipv4Addr>, candidates: &[Ipv4
     best.map(|(_, ip)| ip)
 }
 
+/// Ask the OS routing table which local IPv4 reaches the default gateway.
+/// Zero packets are transmitted (UDP connect only sets kernel route), works on BOTH:
+/// - Windows (bypasses if-addrs GUID names so VMware/Hotspot never beat real Ethernet/Wi-Fi)
+/// - Android 11–16 (bypasses SELinux blocking netlink RTM_GETADDR)
+fn probe_default_route_ipv4() -> Option<Ipv4Addr> {
+    for target in ["223.5.5.5:53", "114.114.114.114:53", "1.1.1.1:53"] {
+        if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(target).is_ok() {
+                if let Ok(SocketAddr::V4(v4)) = sock.local_addr() {
+                    let ip = *v4.ip();
+                    if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() {
+                        return Some(ip);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn list_lan_interfaces() -> Vec<LanInterfaceInfo> {
     let mut out = Vec::new();
+    let default_route_ip = probe_default_route_ipv4();
     // 1. Honor Android MainActivity ConnectivityManager Wi-Fi IPv4 injection first!
     if let Ok(env_ip) = std::env::var("BUZHUNSHI_WIFI_IP") {
         if let Ok(ip) = env_ip.trim().parse::<Ipv4Addr>() {
             if !ip.is_loopback() && !ip.is_unspecified() {
                 let o = ip.octets();
                 out.push(LanInterfaceInfo {
-                    name: "wlan0-android".to_string(),
+                    name: "Wi-Fi".to_string(),
                     ip,
                     broadcast: Ipv4Addr::new(o[0], o[1], o[2], 255),
                     score: 500,
                 });
             }
+        }
+    }
+    // 2. Always include OS default-route active LAN IP with high priority
+    if let Some(ip) = default_route_ip {
+        if !out.iter().any(|x| x.ip == ip) && is_rfc1918(ip) {
+            let o = ip.octets();
+            out.push(LanInterfaceInfo {
+                name: "主局域网卡".to_string(),
+                ip,
+                broadcast: Ipv4Addr::new(o[0], o[1], o[2], 255),
+                score: 450,
+            });
         }
     }
     if let Ok(ifaces) = if_addrs::get_if_addrs() {
@@ -333,7 +369,10 @@ pub(crate) fn list_lan_interfaces() -> Vec<LanInterfaceInfo> {
                     let o = ip.octets();
                     Ipv4Addr::new(o[0], o[1], o[2], 255)
                 });
-                let score = score_ipv4(&iface.name, ip);
+                let mut score = score_ipv4(&iface.name, ip);
+                if Some(ip) == default_route_ip {
+                    score += 350;
+                }
                 out.push(LanInterfaceInfo {
                     name: iface.name,
                     ip,
@@ -439,6 +478,7 @@ impl SyncInner {
 
 pub struct LanSyncRuntime {
     inner: Arc<Mutex<SyncInner>>,
+    start_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Default for LanSyncRuntime {
@@ -458,6 +498,7 @@ impl Default for LanSyncRuntime {
                 incoming_bytes: 0,
                 logs: VecDeque::new(),
             })),
+            start_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 }
@@ -597,7 +638,7 @@ async fn handle_ws_client(stream: TcpStream, peer_addr: SocketAddr, inner: Arc<M
     let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
         return;
     };
-    let peer_ip = peer_addr.ip().to_string();
+    let peer_ip = peer_addr.ip().to_string().trim_start_matches("::ffff:").to_string();
     while let Some(Ok(msg)) = ws.next().await {
         let Message::Text(txt) = msg else { continue };
         let Ok(frame) = serde_json::from_str::<WsFrame>(&txt) else {
@@ -719,16 +760,17 @@ async fn handle_ws_client(stream: TcpStream, peer_addr: SocketAddr, inner: Arc<M
 }
 
 async fn connect_ws(host: &str, port: u16) -> Result<tokio_tungstenite::WebSocketStream<TcpStream>, String> {
+    let hint = "（请确认两台设备在同一 Wi-Fi；若手机连电脑超时，多为 Windows 防火墙拦截了 41721 端口，可在电脑端反向输入手机 IP#配对码进行配对）";
     let tcp = if let Ok(ip) = host.parse::<IpAddr>() {
         tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(SocketAddr::new(ip, port)))
             .await
-            .map_err(|_| format!("连接 {}:{} 超时", host, port))?
-            .map_err(|e| format!("无法连接 {}:{} ({e})", host, port))?
+            .map_err(|_| format!("连接 {}:{} 超时{}", host, port, hint))?
+            .map_err(|e| format!("无法连接 {}:{} ({e}){}", host, port, hint))?
     } else {
         tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host, port)))
             .await
-            .map_err(|_| format!("连接 {}:{} 超时", host, port))?
-            .map_err(|e| format!("无法连接 {}:{} ({e})", host, port))?
+            .map_err(|_| format!("连接 {}:{} 超时{}", host, port, hint))?
+            .map_err(|e| format!("无法连接 {}:{} ({e}){}", host, port, hint))?
     };
     let url = format!("ws://{host}:{port}/");
     let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::client_async(&url, tcp))
@@ -779,8 +821,14 @@ async fn run_active_subnet_scan(inner: Arc<Mutex<SyncInner>>) {
         if !prefixes.contains(&p) {
             prefixes.push(p);
         }
-        if prefixes.len() >= 2 {
+        if prefixes.len() >= 3 {
             break;
+        }
+    }
+    if !prefixes.is_empty() {
+        let labels: Vec<String> = prefixes.iter().map(|p| format!("{}.{}.{}.0/24", p[0], p[1], p[2])).collect();
+        if let Ok(mut g) = inner.lock() {
+            g.log(format!("🔎 扫描子网：{}", labels.join("、")));
         }
     }
     let mut targets: Vec<Ipv4Addr> = Vec::new();
@@ -972,11 +1020,96 @@ pub async fn lan_sync_start(
     app: AppHandle,
     rt: State<'_, LanSyncRuntime>,
 ) -> Result<LanSyncStatus, String> {
+    let _guard = rt.start_lock.lock().await;
     if rt.inner.lock().unwrap().app.is_none() {
         rt.init_app(app);
     }
     start_runtime_inner(rt.inner.clone()).await?;
     Ok(rt.snapshot())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanPingResult {
+    pub ok: bool,
+    pub host: String,
+    pub port: u16,
+    pub device_name: Option<String>,
+    pub latency_ms: u64,
+    pub message: String,
+}
+
+#[tauri::command]
+pub async fn lan_sync_ping(
+    rt: State<'_, LanSyncRuntime>,
+    host: String,
+    port: Option<u16>,
+) -> Result<LanPingResult, String> {
+    let target_host = host.trim().to_string();
+    let target_port = port.unwrap_or(WS_PREFERRED_PORT);
+    let started = now_ms();
+    if target_host.is_empty() {
+        return Ok(LanPingResult {
+            ok: false,
+            host: target_host,
+            port: target_port,
+            device_name: None,
+            latency_ms: 0,
+            message: "请先输入目标 IP 地址".to_string(),
+        });
+    }
+    let mut ws = match connect_ws(&target_host, target_port).await {
+        Ok(ws) => ws,
+        Err(e) => {
+            return Ok(LanPingResult {
+                ok: false,
+                host: target_host,
+                port: target_port,
+                device_name: None,
+                latency_ms: now_ms().saturating_sub(started),
+                message: e,
+            });
+        }
+    };
+    let hello = {
+        let g = rt.inner.lock().unwrap();
+        WsFrame::DiscoverHello {
+            device_id: g.device_id.clone(),
+            device_name: g.device_name.clone(),
+            ws_port: g.ws_port,
+        }
+    };
+    if let Ok(s) = serde_json::to_string(&hello) {
+        let _ = ws.send(Message::Text(s.into())).await;
+    }
+    let reply = tokio::time::timeout(Duration::from_secs(3), ws.next()).await;
+    let _ = ws.close(None).await;
+    let latency = now_ms().saturating_sub(started);
+    if let Ok(Some(Ok(Message::Text(txt)))) = reply {
+        if let Ok(WsFrame::DiscoverHelloAck { device_id, device_name, ws_port }) = serde_json::from_str::<WsFrame>(&txt) {
+            let mut g = rt.inner.lock().unwrap();
+            g.upsert_peer(device_id, device_name.clone(), target_host.clone(), ws_port, "manual-ping");
+            if let Some(ref app) = g.app {
+                let _ = app.emit("lan-sync-peers-updated", true);
+            }
+            return Ok(LanPingResult {
+                ok: true,
+                host: target_host,
+                port: ws_port,
+                device_name: Some(device_name.clone()),
+                latency_ms: latency,
+                message: format!("连接通畅！已探测到「{}」（耗时 {} ms）", device_name, latency),
+            });
+        }
+    }
+    Ok(LanPingResult {
+        ok: true,
+        host: target_host,
+        port: target_port,
+        device_name: None,
+        latency_ms: latency,
+        message: format!("TCP 与 WebSocket 连通正常（耗时 {} ms）", latency),
+    })
 }
 
 #[tauri::command]

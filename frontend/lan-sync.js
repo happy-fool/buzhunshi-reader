@@ -11,6 +11,8 @@ const lanSyncBusy = _(false);
 const lanSyncRescanning = _(false);
 const lanSyncPushing = _(false);
 const lanSyncError = _('');
+const lanSyncNotice = _('');
+const lanSyncSelectedIp = _('');
 const lanSyncDeviceNameDraft = _('');
 const lanSyncManualInput = _('');
 const lanSyncPairPeer = _(null); // { deviceId, deviceName, host, port }
@@ -19,6 +21,30 @@ const lanSyncIncludeSources = _(localStorage.getItem('xiyue_lan_include_sources'
 const lanSyncAutoPush = _(localStorage.getItem('xiyue_lan_auto_push') === '1');
 const lanSyncConfirmMerge = _(localStorage.getItem('xiyue_lan_confirm_merge') !== '0');
 const lanSyncLogsOpen = _(false);
+let lanSyncPollTimer = 0;
+
+function lanSyncWithTimeout(promise, ms, timeoutMessage) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    Promise.resolve(promise).then(
+      val => { clearTimeout(timer); resolve(val); },
+      err => { clearTimeout(timer); reject(err); }
+    );
+  });
+}
+
+function lanSyncActiveIp(st) {
+  if (!st) return '';
+  if (lanSyncSelectedIp.value) return lanSyncSelectedIp.value;
+  return st.localIp || '';
+}
+
+function lanSyncActivePairUri(st) {
+  if (!st) return '';
+  const ip = lanSyncActiveIp(st);
+  if (!ip || ip === st.localIp) return st.pairUri || '';
+  return `buzhunshi-sync://pair?host=${encodeURIComponent(ip)}&port=${st.wsPort}&pin=${encodeURIComponent(st.pin)}&id=${encodeURIComponent(st.deviceId)}&name=${encodeURIComponent(st.deviceName || '')}`;
+}
 
 // Incoming diff review queue
 const lanSyncPendingEnvelopes = _([]); // [{ envelope, payload, diff }]
@@ -785,19 +811,38 @@ async function lanSyncInit() {
     } catch {}
   }
   try {
-    const st = await C('lan_sync_start');
+    const st = await lanSyncWithTimeout(C('lan_sync_start'), 8000, '局域网同步服务启动超时，请点击「重新扫描」重试');
     lanSyncStatus.value = st;
     if (st?.deviceName) lanSyncDeviceNameDraft.value = st.deviceName;
     if (st?.pendingIncoming > 0) await lanSyncDrainIncoming();
   } catch (err) {
     lanSyncError.value = '启动局域网同步服务失败：' + (err?.message || err);
+    await lanSyncRefreshStatus();
+  }
+}
+
+function closeLanSyncModal() {
+  lanSyncModalOpen.value = false;
+  if (lanSyncPollTimer) {
+    clearInterval(lanSyncPollTimer);
+    lanSyncPollTimer = 0;
   }
 }
 
 async function openLanSyncModal() {
   lanSyncModalOpen.value = true;
   lanSyncError.value = '';
+  lanSyncNotice.value = '';
   await lanSyncInit();
+  if (lanSyncPollTimer) clearInterval(lanSyncPollTimer);
+  lanSyncPollTimer = setInterval(() => {
+    if (!lanSyncModalOpen.value) {
+      clearInterval(lanSyncPollTimer);
+      lanSyncPollTimer = 0;
+      return;
+    }
+    lanSyncRefreshStatus();
+  }, 4000);
 }
 
 async function lanSyncSaveDeviceName() {
@@ -837,14 +882,52 @@ async function lanSyncDoRescan() {
 async function lanSyncDoPair(host, port, pin) {
   lanSyncBusy.value = true;
   lanSyncError.value = '';
+  lanSyncNotice.value = `正在连接 ${host}:${Number(port) || 41721} 进行配对…`;
   try {
-    lanSyncStatus.value = await C('lan_sync_pair', { host, port: Number(port) || 41721, pin: String(pin).trim() });
+    lanSyncStatus.value = await lanSyncWithTimeout(
+      C('lan_sync_pair', { host, port: Number(port) || 41721, pin: String(pin).trim() }),
+      10000,
+      `连接 ${host}:${Number(port) || 41721} 超时（请确认同 Wi-Fi；若手机连电脑超时，请在电脑端反向输入手机 IP#配对码配对，或在 Windows 防火墙放行 41721 端口）`
+    );
     lanSyncPairPeer.value = null;
     lanSyncPairPinDraft.value = '';
     lanSyncManualInput.value = '';
+    lanSyncNotice.value = `已成功配对 ${host}，现在可以点击「立即双向同步」`;
     F('配对成功！可以立即点击「双向同步」');
   } catch (err) {
+    lanSyncNotice.value = '';
     lanSyncError.value = '配对失败：' + (err?.message || err);
+  } finally {
+    lanSyncBusy.value = false;
+  }
+}
+
+async function lanSyncTestConnection() {
+  const raw = lanSyncManualInput.value.trim();
+  const parsed = lanSyncParsePairInput(raw);
+  const hostMatch = !parsed && raw.match(/^([0-9a-zA-Z.\-]+)(?::(\d{2,5}))?$/);
+  const host = parsed ? parsed.host : (hostMatch ? hostMatch[1] : '');
+  const port = parsed ? parsed.port : (hostMatch && hostMatch[2] ? Number(hostMatch[2]) : 41721);
+  if (!host) {
+    lanSyncError.value = '请先在输入框填写目标设备 IP（或 IP#配对码）再测试连通性';
+    return;
+  }
+  lanSyncBusy.value = true;
+  lanSyncError.value = '';
+  lanSyncNotice.value = `正在测试 ${host}:${port} 连通性…`;
+  try {
+    const res = await lanSyncWithTimeout(C('lan_sync_ping', { host, port }), 8000, `测试 ${host}:${port} 超时`);
+    await lanSyncRefreshStatus();
+    if (res?.ok) {
+      lanSyncNotice.value = res.message || `连通正常 (${host}:${port})`;
+      F(lanSyncNotice.value);
+    } else {
+      lanSyncNotice.value = '';
+      lanSyncError.value = res?.message || `无法连接到 ${host}:${port}`;
+    }
+  } catch (err) {
+    lanSyncNotice.value = '';
+    lanSyncError.value = '测试失败：' + (err?.message || err);
   } finally {
     lanSyncBusy.value = false;
   }
@@ -1031,27 +1114,34 @@ function renderLanSyncModal() {
     const peers = st?.peers || [];
     const pairedPeers = peers.filter(p => p.paired);
     const discoveredPeers = peers.filter(p => !p.paired);
+    const activeIp = lanSyncActiveIp(st);
+    const activeUri = lanSyncActivePairUri(st);
+    const allIpCandidates = (st?.allIps || []).map(entry => {
+      const m = String(entry).match(/^(\d+\.\d+\.\d+\.\d+)\s*(?:\((.*)\))?$/);
+      return m ? { ip: m[1], label: m[2] || m[1] } : null;
+    }).filter(Boolean);
 
     nodes.push(lh('div', {
       key: 'lan-main-mask',
       class: 'legado-modal-mask lan-sync-mask',
-      onClick: e => { if (e.target === e.currentTarget) lanSyncModalOpen.value = false; }
+      onClick: e => { if (e.target === e.currentTarget) closeLanSyncModal(); }
     }, [
       lh('div', { class: 'legado-modal lan-sync-modal', role: 'dialog', 'aria-label': '局域网书架与书源同步' }, [
         lh('header', { class: 'legado-modal-head' }, [
           lh('div', { class: 'lan-head-title' }, [
             lh('h3', null, '局域网同步（Windows ↔ Android）'),
-            st?.running ? lh('span', { class: 'lan-status-badge is-online' }, `在线 · ${st.localIp}:${st.wsPort}`) : lh('span', { class: 'lan-status-badge' }, '启动中…')
+            st?.running ? lh('span', { class: 'lan-status-badge is-online' }, `在线 · ${activeIp}:${st.wsPort}`) : lh('span', { class: 'lan-status-badge' }, '启动中…')
           ]),
-          lh('button', { type: 'button', class: 'legado-modal-close', 'aria-label': '关闭', onClick: () => { lanSyncModalOpen.value = false; } }, '×')
+          lh('button', { type: 'button', class: 'legado-modal-close', 'aria-label': '关闭', onClick: closeLanSyncModal }, '×')
         ]),
         lh('div', { class: 'legado-modal-body lan-sync-body' }, [
           lanSyncError.value ? lh('div', { class: 'lan-sync-alert' }, lanSyncError.value) : null,
+          lanSyncNotice.value ? lh('div', { class: 'lan-sync-ok' }, lanSyncNotice.value) : null,
 
           // Card 1: This Device + QR Code + 6-Digit PIN
           lh('section', { class: 'lan-card lan-identity-card' }, [
             lh('div', { class: 'lan-qr-col' }, [
-              st?.pairUri ? lanSyncRenderQrSvg(st.pairUri) : lh('div', { class: 'lan-qr-placeholder' }, '生成中…'),
+              activeUri ? lanSyncRenderQrSvg(activeUri) : lh('div', { class: 'lan-qr-placeholder' }, '生成中…'),
               lh('span', { class: 'lan-qr-cap' }, '扫码一键配对')
             ]),
             lh('div', { class: 'lan-info-col' }, [
@@ -1074,7 +1164,16 @@ function renderLanSyncModal() {
                 ]),
                 lh('button', { type: 'button', class: 'legado-link-btn', onClick: lanSyncDoRefreshPin }, '刷新配对码')
               ]),
-              lh('p', { class: 'lan-meta-line' }, st ? `本机局域网地址：${st.localIp}:${st.wsPort}（快速配对码：${st.localIp}#${st.pin}）` : '正在探测局域网网卡…'),
+              lh('p', { class: 'lan-meta-line' }, st ? `本机局域网地址：${activeIp}:${st.wsPort}（快速配对码：${activeIp}#${st.pin}）` : '正在探测局域网网卡…'),
+              allIpCandidates.length > 1 ? lh('div', { class: 'lan-ip-chips' }, allIpCandidates.map(item =>
+                lh('button', {
+                  key: item.ip,
+                  type: 'button',
+                  class: ue(['legado-link-btn', { active: activeIp === item.ip }]),
+                  title: `切换广播/二维码 IP 为 ${item.ip}`,
+                  onClick: () => { lanSyncSelectedIp.value = item.ip; }
+                }, `${item.ip}`)
+              )) : null,
               lh('div', { class: 'lan-action-row' }, [
                 lh('button', {
                   type: 'button',
@@ -1100,23 +1199,30 @@ function renderLanSyncModal() {
           // Card 2: Manual IP#PIN Pair Input
           lh('section', { class: 'lan-card' }, [
             lh('div', { class: 'lan-card-head' }, [
-              lh('h4', null, '手动配对（支持跨网段 / 路由器隔离兜底）')
+              lh('h4', null, '手动配对（支持跨网段 / 防火墙反向配对）')
             ]),
             lh('div', { class: 'lan-inline-input' }, [
               lh('input', {
                 type: 'text',
-                placeholder: '输入对方「IP#6位配对码」，如 192.168.1.10#123456',
+                placeholder: '输入对方「IP#6位配对码」，如 192.168.3.25#123456',
                 value: lanSyncManualInput.value,
                 onInput: e => { lanSyncManualInput.value = e.target.value; },
                 onKeydown: e => { if (e.key === 'Enter') lanSyncSubmitManualPair(); }
               }),
               lh('button', {
                 type: 'button',
+                class: 'legado-link-btn',
+                disabled: lanSyncBusy.value,
+                onClick: lanSyncTestConnection
+              }, '测试连通'),
+              lh('button', {
+                type: 'button',
                 class: 'legado-link-btn active',
                 disabled: lanSyncBusy.value,
                 onClick: lanSyncSubmitManualPair
               }, lanSyncBusy.value ? '配对中…' : '配对')
-            ])
+            ]),
+            lh('p', { class: 'lan-empty-hint' }, '小贴士：如果手机连电脑超时，通常是 Windows 防火墙拦住了入站端口——直接在电脑端输入手机屏幕上显示的「IP#配对码」反向发起配对即可秒连！')
           ]),
 
           // Card 3: Paired & Discovered Peers

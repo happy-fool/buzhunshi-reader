@@ -44,6 +44,22 @@
   line-height: 1.5;
 }
 
+.lan-sync-ok {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, #2e9e5b 14%, transparent);
+  border: 1px solid color-mix(in srgb, #2e9e5b 35%, transparent);
+  color: #2e9e5b;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.lan-ip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .lan-card {
   border: 1px solid var(--ui-border, rgba(128, 128, 128, 0.22));
   border-radius: 14px;

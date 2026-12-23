@@ -453,7 +453,7 @@ function onlineSchedulePrefetch(centerIdx) {
   }, 120);
 }
 
-async function openOnlineLegadoBook({ name, author, intro, coverUrl, coverFile, activeSource, altSources, chapters }) {
+async function openOnlineLegadoBook({ name, author, intro, coverUrl, coverFile, activeSource, altSources, chapters, startChapterIndex = null }) {
   if (!chapters?.length) {
     F('该书暂无可用章节目录');
     return;
@@ -534,6 +534,22 @@ async function openOnlineLegadoBook({ name, author, intro, coverUrl, coverFile, 
     }))
   };
   advBaseZn(bookPayload);
+  const explicitIdx = typeof startChapterIndex === 'number' && Number.isFinite(startChapterIndex)
+    ? Math.max(0, Math.min(chapters.length - 1, Math.floor(startChapterIndex)))
+    : null;
+  if (explicitIdx !== null) {
+    l.value = explicitIdx;
+    if (!isComic) {
+      Pt(() => {
+        if (typeof infJump === 'function') infJump(explicitIdx);
+        if (b.value) b.value.scrollTop = 0;
+        onlineSchedulePrefetch(explicitIdx);
+      });
+    } else {
+      Pt(() => mediaLoadOnlineComicChapter(explicitIdx, false));
+    }
+    return;
+  }
   if (isComic) {
     Pt(() => mediaLoadOnlineComicChapter(l.value, false));
   } else {

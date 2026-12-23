@@ -192,6 +192,7 @@ function v10Turn(direction) {
     return;
   }
   v10CancelTurn();
+  if (typeof v11EnterPageTurnReading === 'function') v11EnterPageTurnReading();
   m=true;
   if (!infEnabled.value) {
     if (direction>0 && box.scrollTop>=box.scrollHeight-box.clientHeight-2) {Jn();return}
@@ -217,7 +218,7 @@ function v10Turn(direction) {
     if (tail && target<=box.scrollHeight-box.clientHeight-tail) clearReaderPageTail(box);
     infBusy=false;
     infUpdate();
-    Pt(()=>{Zn();No()});
+    Pt(()=>{Zn();No();if(typeof v11ScheduleEdges==='function')v11ScheduleEdges()});
   };
   if (effect==='none'||reduced) {finish();return}
   if (effect==='smooth') {

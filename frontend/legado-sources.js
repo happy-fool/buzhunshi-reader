@@ -1193,7 +1193,7 @@ async function legadoOpenBookDetail(item, group = null) {
   }
 }
 
-async function legadoLaunchOnlineReading() {
+async function legadoLaunchOnlineReading(startChapterIndex = null) {
   const item = legadoDetailBook.value;
   const detail = legadoDetailData.value;
   if (!item || !detail?.chapters?.length) { F('暂无可阅读章节，请尝试换源'); return; }
@@ -1213,66 +1213,9 @@ async function legadoLaunchOnlineReading() {
     coverUrl: detail.coverUrl || item.coverUrl || legadoDetailGroup.value?.coverUrl || '',
     activeSource: source,
     altSources,
-    chapters: detail.chapters
+    chapters: detail.chapters,
+    startChapterIndex: typeof startChapterIndex === 'number' ? startChapterIndex : null
   });
-}
-
-async function legadoPreviewOneChapter(chapter) {
-  const item = legadoDetailBook.value;
-  const source = item && legadoSources.value.find(src => src.bookSourceUrl === item.sourceUrl);
-  if (!source) return;
-  const isComic = source.bookSourceType === 2;
-  legadoPreview.value = { index: chapter.index, title: chapter.title, content: '', isComic, comicPages: [], loading: true, error: '' };
-  try {
-    const text = await C('legado_fetch_chapter', { source, chapterUrl: chapter.url });
-    if (isComic || (typeof text === 'string' && text.startsWith('__COMIC_IMAGES__\n'))) {
-      const urls = String(text || '').replace(/^__COMIC_IMAGES__\n/, '').split('\n').map(x => x.trim()).filter(Boolean);
-      const previewPages = [];
-      for (const u of urls.slice(0, 12)) {
-        try {
-          const proxied = await C('comic_fetch_remote_image', {
-            bookId: 'preview',
-            url: u,
-            referer: chapter.url || source.bookSourceUrl,
-            source
-          });
-          previewPages.push(proxied || u);
-        } catch {
-          previewPages.push(u);
-        }
-      }
-      legadoPreview.value = {
-        index: chapter.index,
-        title: chapter.title,
-        content: '',
-        isComic: true,
-        comicPages: previewPages,
-        totalImages: urls.length,
-        loading: false,
-        error: previewPages.length ? '' : '（本章未解析到漫画图片，可尝试换源）'
-      };
-      return;
-    }
-    legadoPreview.value = {
-      index: chapter.index,
-      title: chapter.title,
-      content: text || '（本章未解析到正文内容，可尝试换源）',
-      isComic: false,
-      comicPages: [],
-      loading: false,
-      error: ''
-    };
-  } catch (err) {
-    legadoPreview.value = {
-      index: chapter.index,
-      title: chapter.title,
-      content: '',
-      isComic,
-      comicPages: [],
-      loading: false,
-      error: '试读失败：' + (err?.message || err)
-    };
-  }
 }
 
 const legadoMissing = _(null);
@@ -1685,7 +1628,7 @@ function renderLegadoSearchWorkspace() {
               const lastIsCbz = legadoLastSaved.value?.format === 'cbz' || /\.cbz$/i.test(legadoLastSaved.value?.filepath || '');
               const lastIsFolder = legadoLastSaved.value?.format === 'folder';
               return c('div', { class: 'legado-primary-ctas' }, [
-                c('button', { type: 'button', class: 'home-nav-btn primary', onClick: legadoLaunchOnlineReading },
+                c('button', { type: 'button', class: 'home-nav-btn primary', onClick: () => legadoLaunchOnlineReading() },
                   isComicSrc ? '立即在线看漫（边看边下）' : '立即在线阅读（边看边下）'),
                 isComicSrc && !legadoDownloading.value ? c('select', {
                   class: 'legado-comic-fmt-select',
@@ -1762,7 +1705,7 @@ function renderLegadoSearchWorkspace() {
             ? c('div', { class: 'legado-toc-section' }, [
                 detail?.tocWarning ? c('p', { class: 'legado-error', role: 'alert' }, detail.tocWarning) : null,
                 c('div', { class: 'legado-toc-bar' }, [
-                  c('strong', null, '章节目录（点击任意章节可在线试读）'),
+                  c('strong', null, '章节目录（点击任意章节直接进入阅读）'),
                   c('input', {
                     class: 'legado-toc-filter',
                     type: 'search',
@@ -1777,7 +1720,7 @@ function renderLegadoSearchWorkspace() {
                       type: 'button',
                       class: 'legado-toc-item',
                       title: ch.title,
-                      onClick: () => legadoPreviewOneChapter(ch)
+                      onClick: () => legadoLaunchOnlineReading(ch.index)
                     }, ch.title)
                   ])
                 )),
@@ -2302,44 +2245,7 @@ function renderLegadoManagerWorkspace() {
 }
 
 function renderLegadoPreviewModal() {
-  const pv = legadoPreview.value;
-  if (!pv) return null;
-  const chapters = legadoDetailData.value?.chapters || [];
-  const hasPrev = typeof pv.index === 'number' && pv.index > 0;
-  const hasNext = typeof pv.index === 'number' && pv.index < chapters.length - 1;
-  return c('div', {
-    class: 'legado-modal-mask',
-    onClick: e => { if (e.target === e.currentTarget) legadoPreview.value = null; }
-  }, [
-    c('div', { class: 'legado-modal legado-preview-modal', role: 'dialog', 'aria-label': '章节试读' }, [
-      c('header', { class: 'legado-modal-head' }, [
-        c('h3', null, pv.title),
-        c('div', { class: 'legado-preview-nav' }, [
-          hasPrev ? c('button', { type: 'button', class: 'legado-link-btn', onClick: () => legadoPreviewOneChapter(chapters[pv.index - 1]) }, '上一章') : null,
-          hasNext ? c('button', { type: 'button', class: 'legado-link-btn', onClick: () => legadoPreviewOneChapter(chapters[pv.index + 1]) }, '下一章') : null,
-          c('button', { type: 'button', class: 'legado-modal-close', 'aria-label': '关闭试读', onClick: () => { legadoPreview.value = null; } }, '×')
-        ])
-      ]),
-      c('div', { class: 'legado-modal-body legado-preview-body' }, [
-        pv.loading
-          ? c('p', { class: 'legado-hint' }, pv.isComic ? '正在抓取漫画图片…' : '正在抓取章节正文…')
-          : pv.error
-            ? c('p', { class: 'legado-error' }, pv.error)
-            : pv.isComic && pv.comicPages?.length
-              ? c('div', { class: 'legado-preview-comic' }, [
-                  pv.totalImages > pv.comicPages.length
-                    ? c('p', { class: 'legado-hint' }, `预览前 ${pv.comicPages.length} / ${pv.totalImages} 张图，点击「立即在线看漫」可完整阅读。`)
-                    : null,
-                  ...pv.comicPages.map((src, idx) =>
-                    c('img', { key: idx, src, alt: `第 ${idx + 1} 页`, loading: 'lazy' })
-                  )
-                ])
-              : c('div', { class: 'legado-preview-text' }, pv.content.split(/\n+/).filter(Boolean).map((para, idx) =>
-                  c('p', { key: idx }, para)
-                ))
-      ])
-    ])
-  ]);
+  return null;
 }
 
 function renderLegadoRuleInspectModal() {

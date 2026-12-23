@@ -606,7 +606,6 @@ function renderReaderHome() {
   return (R(), O('div', { class: 'welcome reader-home', key: 0 }, [
     c('main', { class: 'home-shell' }, [
       ...contentNodes,
-      typeof renderLegadoPreviewModal === 'function' ? renderLegadoPreviewModal() : null,
       typeof renderLegadoRuleInspectModal === 'function' ? renderLegadoRuleInspectModal() : null,
       typeof renderLegadoEditSourceModal === 'function' ? renderLegadoEditSourceModal() : null,
       typeof renderLegadoDebugModal === 'function' ? renderLegadoDebugModal() : null,

@@ -1,73 +1,756 @@
-let suiteFontRecords=[];
-let suiteToolbar;try{suiteToolbar=JSON.parse(localStorage.getItem('xiyue_toolbar_v9'))||{}}catch{suiteToolbar={}}const suiteHidden=['书签与标注','文本处理','连续滚动','点击功能','点击区域设置','翻页优化'];let suitePanel=null,suiteHost=null,suiteEmbedded=null;
+let suiteFontRecords = [];
+let suiteToolbar;
+try { suiteToolbar = JSON.parse(localStorage.getItem('xiyue_toolbar_v9')) || {}; } catch { suiteToolbar = {}; }
+const suiteHidden = ['书签与标注', '文本处理', '连续滚动', '点击功能', '点击区域设置', '翻页优化'];
+let suitePanel = null, suiteHost = null, suiteEmbedded = null;
+let suiteActiveGroupId = 'appearance';
+let suiteActiveNavId = 'native:read';
+
 const suiteToolbarStyle = document.createElement('style');
 document.head.append(suiteToolbarStyle);
 function suiteToolbarApply() {
-  suiteToolbarStyle.textContent=toolbarItems.map(id=>{
-    const preference=suiteToolbar[id];
-    const hidden=id!=='阅读设置' && (preference?.hidden ?? suiteHidden.includes(id));
-    const order=Number.isInteger(preference?.order) ? preference.order : 0;
-    return '.toolbar-right > [data-suite-id="'+CSS.escape(id)+'"]{order:'+order+';'+(hidden?'display:none!important;':'')+'}';
+  suiteToolbarStyle.textContent = toolbarItems.map(id => {
+    const preference = suiteToolbar[id];
+    const hidden = id !== '阅读设置' && (preference?.hidden ?? suiteHidden.includes(id));
+    const order = Number.isInteger(preference?.order) ? preference.order : 0;
+    return '.toolbar-right > [data-suite-id="' + CSS.escape(id) + '"]{order:' + order + ';' + (hidden ? 'display:none!important;' : '') + '}';
   }).join('');
 }
 function suiteSaveToolbar() {
-  suiteToolbar=migrateToolbarLabels(suiteToolbar);
-  localStorage.setItem('xiyue_toolbar_v9',JSON.stringify(suiteToolbar));
+  suiteToolbar = migrateToolbarLabels(suiteToolbar);
+  localStorage.setItem('xiyue_toolbar_v9', JSON.stringify(suiteToolbar));
   suiteToolbarApply();
 }
-async function suiteFontGroup(panel){const grid=panel.querySelector('.font-grid');if(!grid||panel.querySelector('.suite-fonts'))return;const box=document.createElement('div');box.className='suite-fonts';box.style.cssText='margin-top:12px;padding:12px;border:1px solid #8884;border-radius:10px';box.innerHTML='<label style="display:block">字体库（含导入字体）<select aria-label="统一字体选择" style="display:block;width:100%;margin:8px 0;padding:8px"></select></label><label>导入字体文件 <input type="file" accept=".ttf,.otf,.woff,.woff2" aria-label="导入外部字体"></label><button data-remove>移除选中的外部字体</button><p role="status"></p>';grid.after(box);const select=box.querySelector('select'),status=box.querySelector('[role=status]');async function draw(){const records=await extFontStore('getAll');suiteFontRecords=records;select.replaceChildren();for(const [id,font] of Object.entries(yi)){const option=document.createElement('option');option.value='builtin:'+id;option.textContent=font.name;select.append(option)}for(const record of records){const option=document.createElement('option');option.value='external:'+record.id;option.textContent='导入 · '+record.name;select.append(option)}const active=localStorage.getItem('xiyue_active_external_font');select.value=active?'external:'+active:'builtin:'+t.value.fontFamily;box.dataset.active=select.value;return records}select.onchange=async()=>{try{if(select.value.startsWith('builtin:')){await extFontApply(null);Yi({fontFamily:select.value.slice(8)})}else{const records=await extFontStore('getAll'),record=records.find(r=>r.id===select.value.slice(9));if(record)await extFontApply(record)}await draw();status.textContent='已应用'}catch(e){status.textContent=e.message}};box.querySelector('input').onchange=async event=>{try{const file=event.target.files[0];if(!file)return;if(!/\.(ttf|otf|woff2?)$/i.test(file.name)||file.size>50*1024*1024)throw Error('请选择小于50MB的支持字体');const record={id:crypto.randomUUID().replace(/-/g,''),name:file.name,bytes:await file.arrayBuffer()};const face=new FontFace('XiyueExternal_'+record.id,record.bytes);await face.load();await extFontStore('put',record);await extFontApply(record);await draw();status.textContent='已导入并选用 '+file.name}catch(e){status.textContent='导入失败：'+e.message}};box.querySelector('[data-remove]').onclick=async()=>{try{if(!select.value.startsWith('external:'))return;const id=select.value.slice(9);if(localStorage.getItem('xiyue_active_external_font')===id){await extFontApply(null);Yi({fontFamily:'yahei'})}await extFontStore('delete',id);await draw()}catch(e){status.textContent=e.message}};try{await draw()}catch(e){status.textContent=e.message}}
-function suiteRefreshFont(){const box=document.querySelector('.suite-fonts');if(!box)return;const active=localStorage.getItem('xiyue_active_external_font'),value=active?'external:'+active:'builtin:'+t.value.fontFamily;const select=box.querySelector('select');if([...select.options].some(o=>o.value===value))select.value=value;box.dataset.active=select.value;const status=box.querySelector('[role=status]'),text='当前字体：'+(select.selectedOptions[0]?.textContent||'自定义');if(status.textContent!==text)status.textContent=text;const installed=document.querySelector('.settings-panel .custom-font-select');if(installed){for(const record of suiteFontRecords){const family='XiyueExternal_'+record.id;if(![...installed.options].some(o=>o.value===family)){const opt=document.createElement('option');opt.value=family;opt.textContent='导入 · '+record.name;installed.append(opt)}}if(t.value.customFont?.startsWith('XiyueExternal_'))installed.value=t.value.customFont;if(!installed.dataset.suite){installed.dataset.suite='1';installed.addEventListener('change',async event=>{if(installed.value.startsWith('XiyueExternal_')){event.stopImmediatePropagation();const record=suiteFontRecords.find(r=>'XiyueExternal_'+r.id===installed.value);if(record)await extFontApply(record);suiteRefreshFont();v12SyncOptimization()}},true)}}}
-function suiteCloseEmbedded(){
-  const dialog=suiteEmbedded;
-  suiteEmbedded=null;
-  if(!dialog)return;
-  const cleanup=dialog.onclose;
-  dialog.onclose=null;
-  dialog.removeAttribute('open');
-  if(cleanup)cleanup.call(dialog);
+
+// Categorized Settings Navigation Schema (Desktop Left-Rail + Mobile 2-Tier Strip)
+const SUITE_NAV_GROUPS = [
+  {
+    id: 'appearance',
+    label: '外观排版',
+    items: [
+      { id: 'native:read', label: '阅读与排版', nativeIdx: 0, keywords: '主题 字体 字号 行距 字距 段落 页宽 翻页 优化 滚动 动画' },
+      { id: 'theme', label: '自定义主题', keywords: '配色 背景 图片 颜色 调色盘 主题库' },
+      { id: 'modes', label: '精排与伪装', keywords: '实体书 精排 双页 伪装 飞书 word 页眉 页脚 信息栏' }
+    ]
+  },
+  {
+    id: 'interaction',
+    label: '交互操作',
+    items: [
+      { id: 'interaction', label: '翻页与点击', keywords: '连续滚动 点击 九宫格 进度条 侧栏 目录 加载' },
+      { id: 'toolbar', label: '工具栏定制', keywords: '按钮 隐藏 排序 工具栏' },
+      { id: 'shortcuts', label: '快捷键', desktopOnly: true, keywords: '快捷键 老板键 键盘 按键' }
+    ]
+  },
+  {
+    id: 'content',
+    label: '书架内容',
+    items: [
+      { id: 'shelfwin', label: '首页与窗口', keywords: '首页 卡片 橱窗 历史 最近阅读 窗口 尺寸 托盘 关闭 最小化' },
+      { id: 'ebooks', label: '电子书存储', keywords: 'epub mobi azw3 缓存 磁盘 直读 空间' },
+      { id: 'native:chapter', label: '分章规则', nativeIdx: 1, keywords: '分章 正则 目录 章节' },
+      { id: 'processing', label: '文本处理', keywords: '净化 清洗 替换 分段 繁简' },
+      { id: 'annotations', label: '标注管理', keywords: '书签 高亮 笔记 批注 导出' },
+      { id: 'native:encoding', label: '文件编码', nativeIdx: 2, keywords: 'utf-8 gbk gbk18030 乱码 编码' }
+    ]
+  },
+  {
+    id: 'system',
+    label: '同步系统',
+    items: [
+      { id: 'lansync', label: '局域网同步', keywords: '局域网 同步 手机 安卓 windows 二维码 配对 书源' },
+      { id: 'profiles', label: '配置与备份', keywords: '导入 导出 备份 方案 配置 恢复' },
+      { id: 'updates', label: '关于与更新', keywords: '版本 检查更新 自动更新 github' }
+    ]
+  }
+];
+
+function suiteVisibleGroups() {
+  const isAndroid = !!window.__buzhunshiIsAndroid;
+  return SUITE_NAV_GROUPS.map(g => ({
+    ...g,
+    items: g.items.filter(item => !(isAndroid && item.desktopOnly))
+  })).filter(g => g.items.length > 0);
 }
-function suiteTab(name){
+
+function suiteFindGroupForItem(itemId) {
+  for (const g of SUITE_NAV_GROUPS) {
+    if (g.items.some(it => it.id === itemId)) return g.id;
+  }
+  return 'appearance';
+}
+
+async function suiteFontGroup(panel) {
+  const grid = panel.querySelector('.font-grid');
+  if (!grid || panel.querySelector('.suite-fonts')) return;
+  const box = document.createElement('div');
+  box.className = 'suite-fonts';
+  box.style.cssText = 'margin-top:12px;padding:12px;border:1px solid #8884;border-radius:10px';
+  box.innerHTML = '<label style="display:block">字体库（含导入字体）<select aria-label="统一字体选择" style="display:block;width:100%;margin:8px 0;padding:8px"></select></label><label>导入字体文件 <input type="file" accept=".ttf,.otf,.woff,.woff2" aria-label="导入外部字体"></label><button data-remove>移除选中的外部字体</button><p role="status"></p>';
+  grid.after(box);
+  const select = box.querySelector('select'), status = box.querySelector('[role=status]');
+  async function draw() {
+    const records = await extFontStore('getAll');
+    suiteFontRecords = records;
+    select.replaceChildren();
+    for (const [id, font] of Object.entries(yi)) {
+      const option = document.createElement('option');
+      option.value = 'builtin:' + id;
+      option.textContent = font.name;
+      select.append(option);
+    }
+    for (const record of records) {
+      const option = document.createElement('option');
+      option.value = 'external:' + record.id;
+      option.textContent = '导入 · ' + record.name;
+      select.append(option);
+    }
+    const active = localStorage.getItem('xiyue_active_external_font');
+    select.value = active ? 'external:' + active : 'builtin:' + t.value.fontFamily;
+    box.dataset.active = select.value;
+    return records;
+  }
+  select.onchange = async () => {
+    try {
+      if (select.value.startsWith('builtin:')) {
+        await extFontApply(null);
+        Yi({ fontFamily: select.value.slice(8) });
+      } else {
+        const records = await extFontStore('getAll');
+        const record = records.find(r => r.id === select.value.slice(9));
+        if (record) await extFontApply(record);
+      }
+      await draw();
+      status.textContent = '已应用';
+    } catch (e) { status.textContent = e.message; }
+  };
+  box.querySelector('input').onchange = async event => {
+    try {
+      const file = event.target.files[0];
+      if (!file) return;
+      if (!/\.(ttf|otf|woff2?)$/i.test(file.name) || file.size > 50 * 1024 * 1024) throw Error('请选择小于50MB的支持字体');
+      const record = { id: crypto.randomUUID().replace(/-/g, ''), name: file.name, bytes: await file.arrayBuffer() };
+      const face = new FontFace('XiyueExternal_' + record.id, record.bytes);
+      await face.load();
+      await extFontStore('put', record);
+      await extFontApply(record);
+      await draw();
+      status.textContent = '已导入并选用 ' + file.name;
+    } catch (e) { status.textContent = '导入失败：' + e.message; }
+  };
+  box.querySelector('[data-remove]').onclick = async () => {
+    try {
+      if (!select.value.startsWith('external:')) return;
+      const id = select.value.slice(9);
+      if (localStorage.getItem('xiyue_active_external_font') === id) {
+        await extFontApply(null);
+        Yi({ fontFamily: 'yahei' });
+      }
+      await extFontStore('delete', id);
+      await draw();
+    } catch (e) { status.textContent = e.message; }
+  };
+  try { await draw(); } catch (e) { status.textContent = e.message; }
+}
+
+function suiteRefreshFont() {
+  const box = document.querySelector('.suite-fonts');
+  if (!box) return;
+  const active = localStorage.getItem('xiyue_active_external_font'), value = active ? 'external:' + active : 'builtin:' + t.value.fontFamily;
+  const select = box.querySelector('select');
+  if ([...select.options].some(o => o.value === value)) select.value = value;
+  box.dataset.active = select.value;
+  const status = box.querySelector('[role=status]'), text = '当前字体：' + (select.selectedOptions[0]?.textContent || '自定义');
+  if (status.textContent !== text) status.textContent = text;
+  const installed = document.querySelector('.settings-panel .custom-font-select');
+  if (installed) {
+    for (const record of suiteFontRecords) {
+      const family = 'XiyueExternal_' + record.id;
+      if (![...installed.options].some(o => o.value === family)) {
+        const opt = document.createElement('option');
+        opt.value = family;
+        opt.textContent = '导入 · ' + record.name;
+        installed.append(opt);
+      }
+    }
+    if (t.value.customFont?.startsWith('XiyueExternal_')) installed.value = t.value.customFont;
+    if (!installed.dataset.suite) {
+      installed.dataset.suite = '1';
+      installed.addEventListener('change', async event => {
+        if (installed.value.startsWith('XiyueExternal_')) {
+          event.stopImmediatePropagation();
+          const record = suiteFontRecords.find(r => 'XiyueExternal_' + r.id === installed.value);
+          if (record) await extFontApply(record);
+          suiteRefreshFont();
+          v12SyncOptimization();
+        }
+      }, true);
+    }
+  }
+}
+
+function suiteCloseEmbedded() {
+  const dialog = suiteEmbedded;
+  suiteEmbedded = null;
+  if (!dialog) return;
+  const cleanup = dialog.onclose;
+  dialog.onclose = null;
+  dialog.removeAttribute('open');
+  if (cleanup) cleanup.call(dialog);
+}
+
+function suiteHighlightNav(activeId) {
+  suiteActiveNavId = activeId;
+  suiteActiveGroupId = suiteFindGroupForItem(activeId);
+  if (!suitePanel) return;
+  for (const btn of suitePanel.querySelectorAll('.suite-nav-btn')) {
+    const isAct = btn.dataset.suiteTab === activeId;
+    btn.classList.toggle('active', isAct);
+    if (isAct) {
+      const h = suitePanel.querySelector('.suite-header-title');
+      if (h) h.textContent = '设置 · ' + btn.textContent;
+    }
+  }
+  infRulePreviewOpen.value = activeId === 'native:chapter';
+  for (const btn of suitePanel.querySelectorAll('.suite-mob-cat-btn')) {
+    btn.classList.toggle('active', btn.dataset.suiteGroup === suiteActiveGroupId);
+  }
+  suiteRenderMobileSubStrip();
+}
+
+function suiteRenderMobileSubStrip() {
+  if (!suitePanel) return;
+  const subRow = suitePanel.querySelector('.suite-mob-sub-row');
+  if (!subRow) return;
+  const groups = suiteVisibleGroups();
+  const group = groups.find(g => g.id === suiteActiveGroupId) || groups[0];
+  subRow.replaceChildren();
+  if (!group) return;
+  for (const item of group.items) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'suite-mob-sub-btn' + (item.id === suiteActiveNavId ? ' active' : '');
+    b.textContent = item.label;
+    b.onclick = () => suiteActivateItem(item);
+    subRow.append(b);
+  }
+}
+
+function suiteActivateItem(item) {
+  if (!suitePanel?.isConnected || !item) return;
+  if (typeof item.nativeIdx === 'number') {
+    endShortcutCapture();
+    suiteCloseEmbedded();
+    suiteHost.hidden = true;
+    for (const body of suitePanel.querySelectorAll(':scope > .panel-body')) body.style.display = '';
+    const nativeBtns = suitePanel.querySelectorAll('.panel-tabs > button:not([data-suite-tab])');
+    const target = nativeBtns[item.nativeIdx];
+    if (target) target.click();
+    suiteHighlightNav(item.id);
+    Pt(() => {
+      const body = suitePanel?.querySelector(':scope > .panel-body');
+      if (body) animateReaderSettingsPage(body);
+    });
+    return;
+  }
+  suiteTab(item.id);
+}
+
+function suiteRenderToggleCard(titleText, toggles) {
+  const card = document.createElement('fieldset');
+  card.className = 'reader-info-card suite-clean-card';
+  const legend = document.createElement('legend');
+  legend.textContent = titleText;
+  card.append(legend);
+  for (const cfg of toggles) {
+    const row = document.createElement('label');
+    row.className = 'interaction-toggle';
+    row.style.margin = '4px 0';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !!cfg.checked;
+    input.setAttribute('aria-label', cfg.label);
+    const wrap = document.createElement('span');
+    const main = document.createElement('span');
+    main.textContent = cfg.label;
+    wrap.append(main);
+    let sub = null;
+    if (cfg.hint) {
+      sub = document.createElement('small');
+      sub.style.cssText = 'display:block;font-size:12px;opacity:.72;margin-top:2px;line-height:1.45';
+      sub.textContent = typeof cfg.hint === 'function' ? cfg.hint(input.checked) : cfg.hint;
+      wrap.append(sub);
+    }
+    input.onchange = () => {
+      cfg.onChange(input.checked);
+      if (sub && typeof cfg.hint === 'function') sub.textContent = cfg.hint(input.checked);
+    };
+    row.append(input, wrap);
+    card.append(row);
+  }
+  return card;
+}
+
+function suiteTab(name) {
   endShortcutCapture();
-  if(!suitePanel?.isConnected)return;
+  if (!suitePanel?.isConnected) return;
   suiteCloseEmbedded();
   suiteHost.replaceChildren();
-  suiteHost.dataset.page=name;
-  suiteHost.scrollTop=0;
-  for(const body of suitePanel.querySelectorAll(':scope > .panel-body'))body.style.display='none';
-  suiteHost.hidden=false;
+  suiteHost.dataset.page = name;
+  suiteHost.scrollTop = 0;
+  for (const body of suitePanel.querySelectorAll(':scope > .panel-body')) body.style.display = 'none';
+  suiteHost.hidden = false;
   animateReaderSettingsPage(suiteHost);
-  for(const button of suitePanel.querySelectorAll('.panel-tabs button'))button.classList.remove('active');
-  suitePanel.querySelector('[data-suite-tab="'+name+'"]')?.classList.add('active');
-if(name==='toolbar'){showToolbarSettings(suiteHost);return}
-if(name==='interaction'){const title=document.createElement('h3');title.textContent='阅读交互';suiteHost.append(title);for(const [label,ref,key] of [['连续滚动',infEnabled,'xiyue_infinite_enabled'],['页面点击功能',infClicks,'xiyue_clicks_enabled']]){const row=document.createElement('label');row.className='interaction-toggle';const input=document.createElement('input');input.type='checkbox';input.checked=ref.value;input.setAttribute('aria-label',label);input.onchange=()=>{if(ref===infEnabled)infToggle();else infToggleClicks()};row.append(input,document.createTextNode(' '+label));suiteHost.append(row)}{const row=document.createElement('label');row.className='interaction-toggle';const input=document.createElement('input');input.type='checkbox';input.checked=t.value.topProgressBar!==false;input.setAttribute('aria-label','显示顶部进度条');input.onchange=()=>Yi({topProgressBar:input.checked});row.append(input,document.createTextNode(' 显示顶部阅读进度条'));suiteHost.append(row)}{const row=document.createElement('label');row.className='interaction-toggle';const input=document.createElement('input');input.type='checkbox';input.checked=t.value.closeToTray===true;input.setAttribute('aria-label','关闭按钮最小化到托盘');const textWrap=document.createElement('span');const mainText=document.createElement('span');mainText.textContent='关闭按钮最小化到托盘';const subText=document.createElement('small');subText.style.cssText='display:block;font-size:12px;opacity:.72;margin-top:2px';const syncHint=()=>{subText.textContent=input.checked?'开启：点击右上角关闭按钮将隐藏到系统托盘（右键托盘选择「退出不准时阅读」彻底退出）':'关闭：点击右上角关闭按钮将直接退出阅读器'};syncHint();input.onchange=()=>{Yi({closeToTray:input.checked});syncHint()};textWrap.append(mainText,subText);row.append(input,textWrap);suiteHost.append(row)}appendDocumentViewSettings(suiteHost);appendBookPageSettings(suiteHost);if(typeof appendHomeDisplaySettings==='function')appendHomeDisplaySettings(suiteHost);if(typeof appendWindowSizeSettings==='function')appendWindowSizeSettings(suiteHost);appendBookOpeningSettings(suiteHost);appendReaderInformationSettings(suiteHost);const grid=document.createElement('div');grid.className='interaction-zones';infZones.value.forEach((action,index)=>{const label=document.createElement('label');label.textContent=['左上','上中','右上','左中','正中','右中','左下','下中','右下'][index];const select=document.createElement('select');select.style.cssText='display:block;width:100%;margin-top:8px';for(const [value,name] of infActions){const opt=document.createElement('option');opt.value=value;opt.textContent=name;select.append(opt)}select.value=action;select.onchange=e=>infSetZone(index,e);label.append(select);grid.append(label)});suiteHost.append(grid);appendSidebarSettings(suiteHost);return}
-if(name==='theme'){showThemeSettings(suiteHost);return}
-if(name==='profiles'){showProfileSettings(suiteHost);return}
-if(name==='shortcuts'){showShortcutSettings(suiteHost);return}
-if(name==='ebooks'){showEbookStorageSettings(suiteHost);return}
-if(name==='lansync'){if(typeof showLanSyncSettingsTab==='function')showLanSyncSettingsTab(suiteHost);return}
-if(name==='updates'){showUpdaterSettings(suiteHost);return}
-if(name==='processing')advOpen(suiteHost);else if(name==='annotations')annOpen(suiteHost);
-suiteEmbedded=suiteHost.querySelector('.suite-embedded');
-if(!suiteEmbedded)suiteHost.textContent=name==='processing'?'打开 TXT 或在线书籍后可以调整文本处理与净化规则。':'打开书籍后可以查看本书标注。';
+  suiteHighlightNav(name);
+
+  if (name === 'toolbar') { showToolbarSettings(suiteHost); return; }
+  if (name === 'theme') { showThemeSettings(suiteHost); return; }
+  if (name === 'profiles') { showProfileSettings(suiteHost); return; }
+  if (name === 'shortcuts') { showShortcutSettings(suiteHost); return; }
+  if (name === 'ebooks') { showEbookStorageSettings(suiteHost); return; }
+  if (name === 'lansync') { if (typeof showLanSyncSettingsTab === 'function') showLanSyncSettingsTab(suiteHost); return; }
+  if (name === 'updates') { showUpdaterSettings(suiteHost); return; }
+
+  if (name === 'modes') {
+    const title = document.createElement('h3');
+    title.className = 'suite-page-title';
+    title.textContent = '精排模式、页眉页脚与伪装视图';
+    suiteHost.append(title);
+    appendBookPageSettings(suiteHost);
+    appendReaderInformationSettings(suiteHost);
+    if (!window.__buzhunshiIsAndroid) {
+      appendDocumentViewSettings(suiteHost);
+    }
+    return;
+  }
+
+  if (name === 'shelfwin') {
+    const title = document.createElement('h3');
+    title.className = 'suite-page-title';
+    title.textContent = window.__buzhunshiIsAndroid ? '首页展示与书架' : '首页展示、窗口记忆与系统托盘';
+    suiteHost.append(title);
+    if (typeof appendHomeDisplaySettings === 'function') appendHomeDisplaySettings(suiteHost);
+    if (!window.__buzhunshiIsAndroid) {
+      suiteHost.append(suiteRenderToggleCard('关闭按钮与托盘行为', [{
+        label: '关闭按钮最小化到托盘',
+        checked: t.value.closeToTray === true,
+        hint: on => on
+          ? '开启：点击右上角关闭按钮将隐藏到系统托盘（右键托盘选择「退出不准时阅读」彻底退出）'
+          : '关闭：点击右上角关闭按钮将直接退出阅读器',
+        onChange: on => Yi({ closeToTray: on })
+      }]));
+      if (typeof appendWindowSizeSettings === 'function') appendWindowSizeSettings(suiteHost);
+    }
+    return;
+  }
+
+  if (name === 'interaction') {
+    const title = document.createElement('h3');
+    title.className = 'suite-page-title';
+    title.textContent = '翻页、滚动与点击交互';
+    suiteHost.append(title);
+    suiteHost.append(suiteRenderToggleCard('基础阅读交互', [
+      {
+        label: '连续滚动（章节首尾无缝衔接）',
+        checked: infEnabled.value,
+        hint: '开启后可连续上下滚动跨章阅读，非常适合手机竖屏滑动看书',
+        onChange: () => infToggle()
+      },
+      {
+        label: '页面九宫格点击功能',
+        checked: infClicks.value,
+        hint: '开启后轻点屏幕不同区域可触发翻页、呼出目录/工具栏等动作',
+        onChange: () => infToggleClicks()
+      },
+      {
+        label: '显示顶部细线阅读进度条',
+        checked: t.value.topProgressBar !== false,
+        onChange: on => Yi({ topProgressBar: on })
+      }
+    ]));
+
+    const zoneCard = document.createElement('fieldset');
+    zoneCard.className = 'reader-info-card';
+    zoneCard.innerHTML = '<legend>屏幕九宫格点击动作</legend>';
+    const grid = document.createElement('div');
+    grid.className = 'interaction-zones';
+    infZones.value.forEach((action, index) => {
+      const label = document.createElement('label');
+      label.textContent = ['左上', '上中', '右上', '左中', '正中', '右中', '左下', '下中', '右下'][index];
+      const select = document.createElement('select');
+      select.style.cssText = 'display:block;width:100%;margin-top:6px';
+      for (const [value, lbl] of infActions) {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = lbl;
+        select.append(opt);
+      }
+      select.value = action;
+      select.onchange = e => infSetZone(index, e);
+      label.append(select);
+      grid.append(label);
+    });
+    zoneCard.append(grid);
+    suiteHost.append(zoneCard);
+
+    appendBookOpeningSettings(suiteHost);
+    appendSidebarSettings(suiteHost);
+    return;
+  }
+
+  if (name === 'processing') advOpen(suiteHost);
+  else if (name === 'annotations') annOpen(suiteHost);
+  suiteEmbedded = suiteHost.querySelector('.suite-embedded');
+  if (!suiteEmbedded) {
+    suiteHost.innerHTML = '<p class="preference-intro" style="margin-top:8px">' +
+      (name === 'processing' ? '打开 TXT 或在线书籍后，可在此调整本书的文本分章与替换净化规则。' : '打开书籍后，可在此查看或导出本书书签与批注。') +
+      '</p>';
+  }
 }
-const suiteStyle=document.createElement('style');suiteStyle.textContent='.settings-panel.suite-panel{width:min(1100px,96vw)!important;max-width:96vw!important}.suite-panel .panel-tabs{flex-wrap:wrap;gap:4px}.suite-panel .panel-tabs button{font:inherit;color:inherit;cursor:pointer;background:transparent;border:0;padding:9px 12px;border-radius:9px}.suite-panel .panel-tabs button.active{background:#8882;font-weight:700}.suite-panel .panel-tabs button:hover{background:#8881}.suite-host{padding:20px;overflow:auto;flex:1;min-height:0}.suite-host[hidden]{display:none}.suite-toolbar-row{display:flex;gap:8px;align-items:center;padding:12px;border-bottom:1px solid #8883}.suite-toolbar-row label{flex:1}.suite-host button,.suite-host select,.suite-fonts select,.suite-fonts button{font:inherit;background:transparent;color:inherit;border:1px solid #8885;border-radius:7px;padding:7px}.suite-host .adv-head,.suite-host .ann-editor{margin-top:0}.suite-embedded{box-shadow:none!important}';document.head.append(suiteStyle);
-function suiteObserve(){refreshReaderIcons();const panel=document.querySelector('.settings-panel');if(!panel){if(suitePanel){suiteCloseEmbedded();suitePanel=null;suiteHost=null}return}if(!panel.dataset.suite){suiteCloseEmbedded();panel.dataset.suite='1';panel.classList.add('suite-panel');suitePanel=panel;suiteHost=document.createElement('div');suiteHost.className='suite-host';suiteHost.hidden=true;panel.insertBefore(suiteHost,panel.querySelector(':scope > .panel-footer'));const tabs=panel.querySelector('.panel-tabs');for(const original of tabs.children){original.addEventListener('click',()=>{endShortcutCapture();suiteCloseEmbedded();original.classList.add('active');suiteHost.hidden=true;for(const body of panel.querySelectorAll(':scope > .panel-body'))body.style.display='';for(const b of tabs.querySelectorAll('[data-suite-tab]'))b.classList.remove('active')})}for(const [id,label] of [['processing','文本处理'],['annotations','标注管理'],['interaction','阅读交互'],['toolbar','工具栏'],['theme','主题'],['profiles','配置'],['shortcuts','快捷键'],['ebooks','电子书'],['lansync','局域网同步'],['updates','检查更新']]){const button=document.createElement('button');button.className='ptab';button.dataset.suiteTab=id;button.textContent=label;button.onclick=()=>suiteTab(id);tabs.append(button)}decorateSettings(panel);
-const customTheme=document.createElement('button');
-customTheme.className='theme-edit-link';
-customTheme.textContent='自定义配色…';
-customTheme.onclick=()=>tabs.querySelector('[data-suite-tab=theme]').click();
-function attachThemeEntry(){
-  const grid=panel.querySelector('.theme-grid');
-  if(grid&&!customTheme.isConnected)grid.after(customTheme);
+
+const suiteStyle = document.createElement('style');
+suiteStyle.textContent = `
+.settings-panel.suite-panel{
+  width:min(1060px,95vw)!important;
+  max-width:95vw!important;
+  display:grid!important;
+  grid-template-columns:210px minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr) auto;
+  grid-template-areas:"header header" "nav body" "footer footer";
+  overflow:hidden!important;
 }
-for(const original of tabs.children){
-  if(!original.dataset.suiteTab)original.addEventListener('click',()=>Pt(()=>{
+.settings-panel.suite-panel > .panel-header{
+  grid-area:header;
+  display:flex!important;
+  align-items:center;
+  gap:12px;
+  padding:12px 16px!important;
+  border-bottom:1px solid var(--border);
+}
+.settings-panel.suite-panel > .panel-header .panel-tabs,
+.settings-panel.suite-panel > .panel-header .preferences-label,
+.settings-panel.suite-panel > .panel-header .preferences-heading{
+  display:none!important;
+}
+.suite-header-title{
+  font-size:15px;
+  font-weight:700;
+  white-space:nowrap;
+}
+.suite-search-box{
+  flex:1;
+  max-width:300px;
+  margin-left:auto;
+  padding:6px 11px;
+  border-radius:999px;
+  border:1px solid var(--btn-border, #8884);
+  background:var(--btn-bg, transparent);
+  color:inherit;
+  font:inherit;
+  font-size:12.5px;
+  outline:none;
+}
+.suite-search-box:focus{
+  border-color:var(--reader-accent, #8b6834);
+}
+.suite-sidebar{
+  grid-area:nav;
+  border-right:1px solid var(--border);
+  padding:12px 10px 16px;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  background:color-mix(in srgb, var(--panel-bg) 92%, var(--reader-accent) 4%);
+}
+.suite-nav-group-title{
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:0.06em;
+  opacity:.58;
+  padding:2px 10px 4px;
+}
+.suite-nav-list{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.suite-nav-btn{
+  display:flex;
+  align-items:center;
+  width:100%;
+  text-align:left;
+  font:inherit;
+  font-size:13px;
+  color:inherit;
+  background:transparent;
+  border:0;
+  padding:8px 11px;
+  border-radius:9px;
+  cursor:pointer;
+  transition:background 140ms ease, color 140ms ease;
+}
+.suite-nav-btn:hover{
+  background:var(--hover-bg, rgba(128,128,128,0.1));
+}
+.suite-nav-btn.active{
+  background:color-mix(in srgb, var(--reader-accent, #8b6834) 16%, transparent);
+  color:var(--reader-accent, currentColor);
+  font-weight:700;
+}
+.suite-mobile-cats{
+  display:none;
+  grid-area:mobile-nav;
+  border-bottom:1px solid var(--border);
+  padding:8px 10px 8px;
+  background:var(--panel-bg);
+}
+.suite-mob-cat-row{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:5px;
+  margin-bottom:7px;
+}
+.suite-mob-cat-btn{
+  font:inherit;
+  font-size:12px;
+  font-weight:600;
+  color:inherit;
+  background:color-mix(in srgb, currentColor 6%, transparent);
+  border:1px solid transparent;
+  border-radius:9px;
+  padding:7px 4px;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.suite-mob-cat-btn.active{
+  background:var(--reader-accent, #8b6834);
+  color:#fff;
+}
+.suite-mob-sub-row{
+  display:flex;
+  gap:6px;
+  overflow-x:auto;
+  scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;
+}
+.suite-mob-sub-row::-webkit-scrollbar{display:none}
+.suite-mob-sub-btn{
+  flex:0 0 auto;
+  font:inherit;
+  font-size:12px;
+  color:inherit;
+  background:transparent;
+  border:1px solid var(--border, #8884);
+  border-radius:999px;
+  padding:5px 12px;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.suite-mob-sub-btn.active{
+  border-color:var(--reader-accent, #8b6834);
+  background:color-mix(in srgb, var(--reader-accent, #8b6834) 14%, transparent);
+  color:var(--reader-accent, currentColor);
+  font-weight:700;
+}
+.settings-panel.suite-panel > .panel-body,
+.settings-panel.suite-panel > .suite-host{
+  grid-area:body;
+  padding:18px 22px 24px!important;
+  overflow-y:auto!important;
+  min-height:0!important;
+  flex:none!important;
+}
+.settings-panel.suite-panel > .panel-footer{
+  grid-area:footer;
+}
+.suite-host[hidden]{display:none!important}
+.suite-page-title{
+  margin:0 0 14px;
+  font-size:16px;
+  font-weight:700;
+}
+.suite-toolbar-row{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #8883}
+.suite-toolbar-row label{flex:1}
+.suite-host button,.suite-host select,.suite-fonts select,.suite-fonts button{
+  font:inherit;background:transparent;color:inherit;border:1px solid #8885;border-radius:8px;padding:7px 10px
+}
+.suite-host .adv-head,.suite-host .ann-editor{margin-top:0}
+.suite-embedded{box-shadow:none!important}
+@media (max-width: 760px){
+  .settings-panel.suite-panel{
+    grid-template-columns:minmax(0,1fr)!important;
+    grid-template-rows:auto auto minmax(0,1fr) auto!important;
+    grid-template-areas:"header" "mobile-nav" "body" "footer"!important;
+  }
+  .suite-sidebar{display:none!important}
+  .suite-mobile-cats{display:block!important}
+  .suite-search-box{max-width:170px;font-size:12px;padding:5px 10px}
+  .settings-panel.suite-panel > .panel-body,
+  .settings-panel.suite-panel > .suite-host{
+    padding:14px 12px calc(22px + var(--safe-bottom, 0px))!important;
+  }
+  .v10-fields{grid-template-columns:1fr!important}
+  .interaction-zones{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important}
+}
+`;
+document.head.append(suiteStyle);
+
+function suiteObserve() {
+  refreshReaderIcons();
+  const panel = document.querySelector('.settings-panel');
+  if (!panel) {
+    if (suitePanel) {
+      suiteCloseEmbedded();
+      suitePanel = null;
+      suiteHost = null;
+    }
+    return;
+  }
+  if (!panel.dataset.suite) {
+    suiteCloseEmbedded();
+    panel.dataset.suite = '1';
+    panel.classList.add('suite-panel');
+    suitePanel = panel;
+    suiteHost = document.createElement('div');
+    suiteHost.className = 'suite-host';
+    suiteHost.hidden = true;
+    panel.insertBefore(suiteHost, panel.querySelector(':scope > .panel-footer'));
+
+    const header = panel.querySelector(':scope > .panel-header');
+    const tabs = panel.querySelector('.panel-tabs');
+    const closeBtn = header?.querySelector('.close-btn');
+
+    // Add clean header title + live filter search box
+    if (header && !header.querySelector('.suite-header-title')) {
+      const titleEl = document.createElement('span');
+      titleEl.className = 'suite-header-title';
+      titleEl.textContent = '设置中心';
+      const searchInput = document.createElement('input');
+      searchInput.type = 'search';
+      searchInput.className = 'suite-search-box';
+      searchInput.placeholder = '搜索设置项…';
+      searchInput.setAttribute('aria-label', '搜索设置项');
+      searchInput.oninput = () => {
+        const q = searchInput.value.trim().toLowerCase();
+        const groups = suiteVisibleGroups();
+        let firstMatch = null;
+        for (const btn of panel.querySelectorAll('.suite-nav-btn')) {
+          const kw = (btn.dataset.suiteKw || '').toLowerCase();
+          const show = !q || kw.includes(q);
+          btn.style.display = show ? '' : 'none';
+          if (show && !firstMatch) firstMatch = btn.dataset.suiteTab;
+        }
+        for (const sec of panel.querySelectorAll('.suite-nav-group')) {
+          const anyVisible = [...sec.querySelectorAll('.suite-nav-btn')].some(b => b.style.display !== 'none');
+          sec.style.display = anyVisible ? '' : 'none';
+        }
+        if (q && firstMatch && firstMatch !== suiteActiveNavId) {
+          for (const g of groups) {
+            const found = g.items.find(it => it.id === firstMatch);
+            if (found) { suiteActivateItem(found); break; }
+          }
+        }
+      };
+      if (closeBtn) {
+        header.insertBefore(titleEl, closeBtn);
+        header.insertBefore(searchInput, closeBtn);
+      } else {
+        header.append(titleEl, searchInput);
+      }
+    }
+
+    // Build Desktop Left Sidebar Navigation
+    const sidebar = document.createElement('nav');
+    sidebar.className = 'suite-sidebar';
+    sidebar.setAttribute('aria-label', '设置分类导航');
+
+    // Build Mobile 2-Tier Category + Sub-Item Bar
+    const mobBar = document.createElement('div');
+    mobBar.className = 'suite-mobile-cats';
+    const mobCatRow = document.createElement('div');
+    mobCatRow.className = 'suite-mob-cat-row';
+    const mobSubRow = document.createElement('div');
+    mobSubRow.className = 'suite-mob-sub-row';
+    mobBar.append(mobCatRow, mobSubRow);
+
+    const groups = suiteVisibleGroups();
+    for (const g of groups) {
+      const sec = document.createElement('div');
+      sec.className = 'suite-nav-group';
+      const gTitle = document.createElement('div');
+      gTitle.className = 'suite-nav-group-title';
+      gTitle.textContent = g.label;
+      const list = document.createElement('div');
+      list.className = 'suite-nav-list';
+      for (const item of g.items) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'suite-nav-btn';
+        btn.dataset.suiteTab = item.id;
+        btn.dataset.suiteKw = (g.label + ' ' + item.label + ' ' + (item.keywords || '')).toLowerCase();
+        btn.textContent = item.label;
+        btn.onclick = () => suiteActivateItem(item);
+        list.append(btn);
+      }
+      sec.append(gTitle, list);
+      sidebar.append(sec);
+
+      const mobCatBtn = document.createElement('button');
+      mobCatBtn.type = 'button';
+      mobCatBtn.className = 'suite-mob-cat-btn';
+      mobCatBtn.dataset.suiteGroup = g.id;
+      mobCatBtn.textContent = g.label;
+      mobCatBtn.onclick = () => {
+        suiteActiveGroupId = g.id;
+        if (g.items[0]) suiteActivateItem(g.items[0]);
+      };
+      mobCatRow.append(mobCatBtn);
+    }
+
+    panel.insertBefore(sidebar, suiteHost);
+    panel.insertBefore(mobBar, suiteHost);
+
+    // Keep native Vue tab synchronization intact
+    if (tabs) {
+      const originals = [...tabs.children];
+      originals.forEach((original, idx) => {
+        original.addEventListener('click', () => {
+          endShortcutCapture();
+          suiteCloseEmbedded();
+          suiteHost.hidden = true;
+          for (const body of panel.querySelectorAll(':scope > .panel-body')) body.style.display = '';
+          const mapped = idx === 0 ? 'native:read' : (idx === 1 ? 'native:chapter' : 'native:encoding');
+          suiteHighlightNav(mapped);
+        });
+      });
+    }
+
+    decorateSettings(panel);
+
+    const customTheme = document.createElement('button');
+    customTheme.className = 'theme-edit-link';
+    customTheme.textContent = '自定义配色与主题库…';
+    customTheme.onclick = () => panel.querySelector('[data-suite-tab=theme]')?.click();
+    function attachThemeEntry() {
+      const grid = panel.querySelector('.theme-grid');
+      if (grid && !customTheme.isConnected) grid.after(customTheme);
+    }
     attachThemeEntry();
-    const body=panel.querySelector(':scope > .panel-body');
-    if(body)animateReaderSettingsPage(body);
-  }));
+    suiteHighlightNav('native:read');
+    panel.dataset.ready = 'true';
+  }
+  suiteFontGroup(panel);
+  suiteRefreshFont();
+  v12SyncOptimization();
 }
-attachThemeEntry();
-panel.dataset.ready='true';
-}suiteFontGroup(panel);suiteRefreshFont();v12SyncOptimization()}
-let suitePending=false;const suiteObserver=new MutationObserver(()=>{if(suitePending)return;suitePending=true;setTimeout(()=>{suitePending=false;suiteObserve()},50)});suiteObserver.observe(document.body,{childList:true,subtree:true});xn(()=>[t.value.fontFamily,t.value.customFont],suiteRefreshFont);setTimeout(suiteObserve,100);
+
+let suitePending = false;
+const suiteObserver = new MutationObserver(() => {
+  if (suitePending) return;
+  suitePending = true;
+  setTimeout(() => { suitePending = false; suiteObserve(); }, 50);
+});
+suiteObserver.observe(document.body, { childList: true, subtree: true });
+xn(() => [t.value.fontFamily, t.value.customFont], suiteRefreshFont);
+setTimeout(suiteObserve, 100);
