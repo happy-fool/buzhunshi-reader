@@ -5,6 +5,7 @@ const suiteHidden = ['书签与标注', '文本处理', '连续滚动', '点击�
 let suitePanel = null, suiteHost = null, suiteEmbedded = null;
 let suiteActiveGroupId = 'appearance';
 let suiteActiveNavId = 'native:read';
+const suiteCollapsedGroups = new Set();
 
 const suiteToolbarStyle = document.createElement('style');
 document.head.append(suiteToolbarStyle);
@@ -22,8 +23,18 @@ function suiteSaveToolbar() {
   suiteToolbarApply();
 }
 
-// Categorized Settings Navigation Schema (Desktop Left-Rail + Mobile 2-Tier Strip)
+// Categorized Settings Navigation Schema (文本处理置顶 + 可折叠大分组 + 移动端两级导航)
 const SUITE_NAV_GROUPS = [
+  {
+    id: 'textproc',
+    label: '文本处理',
+    items: [
+      { id: 'native:chapter', label: '分章规则', nativeIdx: 1, keywords: '分章 正则 目录 章节 文本处理' },
+      { id: 'processing', label: '文本处理', keywords: '净化 清洗 替换 分段 繁简 文本处理' },
+      { id: 'annotations', label: '标注管理', keywords: '书签 高亮 笔记 批注 导出' },
+      { id: 'native:encoding', label: '文本编码', nativeIdx: 2, keywords: 'utf-8 gbk gb18030 乱码 编码 文本编码' }
+    ]
+  },
   {
     id: 'appearance',
     label: '外观排版',
@@ -43,22 +54,18 @@ const SUITE_NAV_GROUPS = [
     ]
   },
   {
-    id: 'content',
-    label: '书架内容',
+    id: 'shelf',
+    label: '书架窗口',
     items: [
       { id: 'shelfwin', label: '首页与窗口', keywords: '首页 卡片 橱窗 历史 最近阅读 窗口 尺寸 托盘 关闭 最小化' },
-      { id: 'ebooks', label: '电子书存储', keywords: 'epub mobi azw3 缓存 磁盘 直读 空间' },
-      { id: 'native:chapter', label: '分章规则', nativeIdx: 1, keywords: '分章 正则 目录 章节' },
-      { id: 'processing', label: '文本处理', keywords: '净化 清洗 替换 分段 繁简' },
-      { id: 'annotations', label: '标注管理', keywords: '书签 高亮 笔记 批注 导出' },
-      { id: 'native:encoding', label: '文件编码', nativeIdx: 2, keywords: 'utf-8 gbk gbk18030 乱码 编码' }
+      { id: 'ebooks', label: '电子书存储', keywords: 'epub mobi azw3 缓存 磁盘 直读 空间' }
     ]
   },
   {
     id: 'system',
     label: '同步系统',
     items: [
-      { id: 'lansync', label: '局域网同步', keywords: '局域网 同步 手机 安卓 windows 二维码 配对 书源' },
+      { id: 'lansync', label: '局域网同步', keywords: '局域网 同步 手机 安卓 windows 二维码 配对 书源 防火墙' },
       { id: 'profiles', label: '配置与备份', keywords: '导入 导出 备份 方案 配置 恢复' },
       { id: 'updates', label: '关于与更新', keywords: '版本 检查更新 自动更新 github' }
     ]
@@ -199,10 +206,22 @@ function suiteCloseEmbedded() {
   if (cleanup) cleanup.call(dialog);
 }
 
+function suiteSyncGroupFold(sec, groupId) {
+  const collapsed = suiteCollapsedGroups.has(groupId);
+  sec.classList.toggle('is-collapsed', collapsed);
+  const toggleBtn = sec.querySelector('.suite-nav-group-toggle');
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+}
+
 function suiteHighlightNav(activeId) {
   suiteActiveNavId = activeId;
   suiteActiveGroupId = suiteFindGroupForItem(activeId);
   if (!suitePanel) return;
+  // Auto-expand the active item's group so the active item is always visible
+  suiteCollapsedGroups.delete(suiteActiveGroupId);
+  for (const sec of suitePanel.querySelectorAll('.suite-nav-group')) {
+    suiteSyncGroupFold(sec, sec.dataset.suiteGroup);
+  }
   for (const btn of suitePanel.querySelectorAll('.suite-nav-btn')) {
     const isAct = btn.dataset.suiteTab === activeId;
     btn.classList.toggle('active', isAct);
@@ -256,28 +275,37 @@ function suiteActivateItem(item) {
   suiteTab(item.id);
 }
 
+function suiteCreateCard(titleText) {
+  const card = document.createElement('section');
+  card.className = 'suite-card';
+  const head = document.createElement('h4');
+  head.className = 'suite-card-title';
+  head.textContent = titleText;
+  const body = document.createElement('div');
+  body.className = 'suite-card-body';
+  card.append(head, body);
+  return { card, body };
+}
+
 function suiteRenderToggleCard(titleText, toggles) {
-  const card = document.createElement('fieldset');
-  card.className = 'reader-info-card suite-clean-card';
-  const legend = document.createElement('legend');
-  legend.textContent = titleText;
-  card.append(legend);
+  const { card, body } = suiteCreateCard(titleText);
   for (const cfg of toggles) {
     const row = document.createElement('label');
-    row.className = 'interaction-toggle';
-    row.style.margin = '4px 0';
+    row.className = 'suite-toggle-row';
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.checked = !!cfg.checked;
     input.setAttribute('aria-label', cfg.label);
     const wrap = document.createElement('span');
+    wrap.className = 'suite-toggle-copy';
     const main = document.createElement('span');
+    main.className = 'suite-toggle-main';
     main.textContent = cfg.label;
     wrap.append(main);
     let sub = null;
     if (cfg.hint) {
       sub = document.createElement('small');
-      sub.style.cssText = 'display:block;font-size:12px;opacity:.72;margin-top:2px;line-height:1.45';
+      sub.className = 'suite-toggle-hint';
       sub.textContent = typeof cfg.hint === 'function' ? cfg.hint(input.checked) : cfg.hint;
       wrap.append(sub);
     }
@@ -286,7 +314,7 @@ function suiteRenderToggleCard(titleText, toggles) {
       if (sub && typeof cfg.hint === 'function') sub.textContent = cfg.hint(input.checked);
     };
     row.append(input, wrap);
-    card.append(row);
+    body.append(row);
   }
   return card;
 }
@@ -369,28 +397,28 @@ function suiteTab(name) {
       }
     ]));
 
-    const zoneCard = document.createElement('fieldset');
-    zoneCard.className = 'reader-info-card';
-    zoneCard.innerHTML = '<legend>屏幕九宫格点击动作</legend>';
+    const { card: zoneCard, body: zoneBody } = suiteCreateCard('屏幕九宫格点击动作');
     const grid = document.createElement('div');
-    grid.className = 'interaction-zones';
+    grid.className = 'suite-zones-grid';
     infZones.value.forEach((action, index) => {
-      const label = document.createElement('label');
-      label.textContent = ['左上', '上中', '右上', '左中', '正中', '右中', '左下', '下中', '右下'][index];
+      const cell = document.createElement('label');
+      cell.className = 'suite-zone-cell';
+      const lbl = document.createElement('span');
+      lbl.className = 'suite-zone-label';
+      lbl.textContent = ['左上', '上中', '右上', '左中', '正中', '右中', '左下', '下中', '右下'][index];
       const select = document.createElement('select');
-      select.style.cssText = 'display:block;width:100%;margin-top:6px';
-      for (const [value, lbl] of infActions) {
+      for (const [value, text] of infActions) {
         const opt = document.createElement('option');
         opt.value = value;
-        opt.textContent = lbl;
+        opt.textContent = text;
         select.append(opt);
       }
       select.value = action;
       select.onchange = e => infSetZone(index, e);
-      label.append(select);
-      grid.append(label);
+      cell.append(lbl, select);
+      grid.append(cell);
     });
-    zoneCard.append(grid);
+    zoneBody.append(grid);
     suiteHost.append(zoneCard);
 
     appendBookOpeningSettings(suiteHost);
@@ -414,7 +442,7 @@ suiteStyle.textContent = `
   width:min(1060px,95vw)!important;
   max-width:95vw!important;
   display:grid!important;
-  grid-template-columns:210px minmax(0,1fr);
+  grid-template-columns:220px minmax(0,1fr);
   grid-template-rows:auto minmax(0,1fr) auto;
   grid-template-areas:"header header" "nav body" "footer footer";
   overflow:hidden!important;
@@ -422,10 +450,12 @@ suiteStyle.textContent = `
 .settings-panel.suite-panel > .panel-header{
   grid-area:header;
   display:flex!important;
-  align-items:center;
-  gap:12px;
-  padding:12px 16px!important;
+  align-items:center!important;
+  justify-content:flex-start!important;
+  gap:12px!important;
+  padding:11px 16px!important;
   border-bottom:1px solid var(--border);
+  box-sizing:border-box;
 }
 .settings-panel.suite-panel > .panel-header .panel-tabs,
 .settings-panel.suite-panel > .panel-header .preferences-label,
@@ -433,47 +463,86 @@ suiteStyle.textContent = `
   display:none!important;
 }
 .suite-header-title{
+  flex:0 0 auto;
   font-size:15px;
   font-weight:700;
   white-space:nowrap;
+  letter-spacing:0.01em;
 }
-.suite-search-box{
-  flex:1;
-  max-width:300px;
-  margin-left:auto;
-  padding:6px 11px;
-  border-radius:999px;
-  border:1px solid var(--btn-border, #8884);
-  background:var(--btn-bg, transparent);
-  color:inherit;
-  font:inherit;
-  font-size:12.5px;
+.settings-panel.suite-panel > .panel-header .suite-search-box{
+  flex:0 0 auto!important;
+  width:220px!important;
+  min-width:140px!important;
+  max-width:220px!important;
+  height:32px!important;
+  margin-left:auto!important;
+  padding:0 12px!important;
+  border-radius:999px!important;
+  border:1px solid var(--btn-border, #8884)!important;
+  background:var(--btn-bg, transparent)!important;
+  color:inherit!important;
+  font:inherit!important;
+  font-size:12.5px!important;
+  box-sizing:border-box!important;
   outline:none;
 }
-.suite-search-box:focus{
-  border-color:var(--reader-accent, #8b6834);
+.settings-panel.suite-panel > .panel-header .suite-search-box:focus{
+  border-color:var(--reader-accent, #8b6834)!important;
+}
+.settings-panel.suite-panel > .panel-header .close-btn{
+  flex:0 0 auto!important;
+  margin:0!important;
 }
 .suite-sidebar{
   grid-area:nav;
   border-right:1px solid var(--border);
-  padding:12px 10px 16px;
+  padding:10px 10px 16px;
   overflow-y:auto;
   display:flex;
   flex-direction:column;
-  gap:14px;
+  gap:6px;
   background:color-mix(in srgb, var(--panel-bg) 92%, var(--reader-accent) 4%);
 }
-.suite-nav-group-title{
-  font-size:11px;
+.suite-nav-group{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.suite-nav-group-toggle{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  width:100%;
+  border:0;
+  background:transparent;
+  color:var(--panel-text, inherit);
+  font:inherit;
+  font-size:13.5px;
   font-weight:700;
-  letter-spacing:0.06em;
-  opacity:.58;
-  padding:2px 10px 4px;
+  padding:7px 10px;
+  border-radius:8px;
+  cursor:pointer;
+  transition:background 140ms ease;
+}
+.suite-nav-group-toggle:hover{
+  background:var(--hover-bg, rgba(128,128,128,0.09));
+}
+.suite-nav-chevron{
+  font-size:11px;
+  opacity:.62;
+  transition:transform 160ms ease;
+}
+.suite-nav-group.is-collapsed .suite-nav-chevron{
+  transform:rotate(-90deg);
+}
+.suite-nav-group.is-collapsed .suite-nav-list{
+  display:none;
 }
 .suite-nav-list{
   display:flex;
   flex-direction:column;
   gap:2px;
+  padding:2px 0 4px;
 }
 .suite-nav-btn{
   display:flex;
@@ -481,19 +550,22 @@ suiteStyle.textContent = `
   width:100%;
   text-align:left;
   font:inherit;
-  font-size:13px;
+  font-size:12.5px;
   color:inherit;
+  opacity:.86;
   background:transparent;
   border:0;
-  padding:8px 11px;
-  border-radius:9px;
+  padding:7px 10px 7px 20px;
+  border-radius:8px;
   cursor:pointer;
-  transition:background 140ms ease, color 140ms ease;
+  transition:background 140ms ease, color 140ms ease, opacity 140ms ease;
 }
 .suite-nav-btn:hover{
+  opacity:1;
   background:var(--hover-bg, rgba(128,128,128,0.1));
 }
 .suite-nav-btn.active{
+  opacity:1;
   background:color-mix(in srgb, var(--reader-accent, #8b6834) 16%, transparent);
   color:var(--reader-accent, currentColor);
   font-weight:700;
@@ -502,24 +574,28 @@ suiteStyle.textContent = `
   display:none;
   grid-area:mobile-nav;
   border-bottom:1px solid var(--border);
-  padding:8px 10px 8px;
+  padding:8px 10px;
   background:var(--panel-bg);
 }
 .suite-mob-cat-row{
-  display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr));
-  gap:5px;
+  display:flex;
+  gap:6px;
+  overflow-x:auto;
+  scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;
   margin-bottom:7px;
 }
+.suite-mob-cat-row::-webkit-scrollbar{display:none}
 .suite-mob-cat-btn{
+  flex:0 0 auto;
   font:inherit;
-  font-size:12px;
-  font-weight:600;
+  font-size:12.5px;
+  font-weight:700;
   color:inherit;
   background:color-mix(in srgb, currentColor 6%, transparent);
   border:1px solid transparent;
   border-radius:9px;
-  padding:7px 4px;
+  padding:7px 12px;
   cursor:pointer;
   white-space:nowrap;
 }
@@ -570,6 +646,128 @@ suiteStyle.textContent = `
   font-size:16px;
   font-weight:700;
 }
+/* Clean Modern Settings Cards (replaces quirky fieldset/legend clipping) */
+.suite-card{
+  margin:0 0 14px;
+  padding:14px 16px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:var(--rail);
+  box-sizing:border-box;
+}
+.suite-card-title{
+  margin:0 0 10px;
+  padding-bottom:8px;
+  border-bottom:1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  font-size:13.5px;
+  font-weight:700;
+  color:var(--panel-text, inherit);
+}
+.suite-card-body{
+  display:flex;
+  flex-direction:column;
+}
+.suite-toggle-row{
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  width:100%;
+  padding:10px 0;
+  border-bottom:1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  cursor:pointer;
+  box-sizing:border-box;
+}
+.suite-toggle-row:last-child{
+  border-bottom:0;
+  padding-bottom:2px;
+}
+.suite-toggle-row input[type=checkbox]{
+  margin-top:3px;
+  flex:0 0 auto;
+  width:16px;
+  height:16px;
+  accent-color:var(--reader-accent, #8b6834);
+}
+.suite-toggle-copy{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  min-width:0;
+  flex:1;
+}
+.suite-toggle-main{
+  font-size:13.5px;
+  font-weight:600;
+  line-height:1.4;
+}
+.suite-toggle-hint{
+  font-size:12px;
+  opacity:.72;
+  line-height:1.5;
+}
+.suite-zones-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+  padding-top:4px;
+}
+.suite-zone-cell{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  padding:10px 11px;
+  border-radius:10px;
+  border:1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  background:var(--panel-bg);
+  min-width:0;
+  box-sizing:border-box;
+}
+.suite-zone-label{
+  font-size:12.5px;
+  font-weight:600;
+  opacity:.82;
+}
+.suite-zone-cell select{
+  width:100%;
+  min-width:0;
+  background:var(--panel-bg);
+  border:1px solid var(--btn-border, #8884);
+  border-radius:7px;
+  padding:6px 8px;
+  font-size:12.5px;
+}
+/* Normalize legacy fieldset.reader-info-card inside suite-host so legends never clip & labels never squish to 235px */
+.suite-host .reader-info-card{
+  display:block!important;
+  padding:14px 16px!important;
+  margin:0 0 14px!important;
+  border-radius:12px!important;
+}
+.suite-host .reader-info-card > legend{
+  float:left;
+  width:100%;
+  margin:0 0 10px!important;
+  padding:0 0 8px!important;
+  border-bottom:1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  font-size:13.5px!important;
+  font-weight:700!important;
+}
+.suite-host .reader-info-card > legend + *{
+  clear:both;
+}
+.suite-host .reader-info-card > label{
+  max-width:none!important;
+  width:100%;
+  margin-bottom:10px;
+}
+.suite-host .reader-info-card > label.interaction-toggle{
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  gap:10px!important;
+  padding:8px 0!important;
+  border-bottom:0!important;
+}
 .suite-toolbar-row{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #8883}
 .suite-toolbar-row label{flex:1}
 .suite-host button,.suite-host select,.suite-fonts select,.suite-fonts button{
@@ -585,13 +783,21 @@ suiteStyle.textContent = `
   }
   .suite-sidebar{display:none!important}
   .suite-mobile-cats{display:block!important}
-  .suite-search-box{max-width:170px;font-size:12px;padding:5px 10px}
+  .settings-panel.suite-panel > .panel-header .suite-search-box{
+    width:148px!important;
+    max-width:148px!important;
+    font-size:12px!important;
+    height:30px!important;
+    padding:0 10px!important;
+  }
   .settings-panel.suite-panel > .panel-body,
   .settings-panel.suite-panel > .suite-host{
     padding:14px 12px calc(22px + var(--safe-bottom, 0px))!important;
   }
   .v10-fields{grid-template-columns:1fr!important}
-  .interaction-zones{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important}
+  .suite-zones-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important}
+  .suite-zone-cell{padding:7px 6px!important}
+  .suite-zone-cell select{padding:5px 4px!important;font-size:11.5px!important}
 }
 `;
 document.head.append(suiteStyle);
@@ -621,11 +827,11 @@ function suiteObserve() {
     const tabs = panel.querySelector('.panel-tabs');
     const closeBtn = header?.querySelector('.close-btn');
 
-    // Add clean header title + live filter search box
+    // Clean header title + compact right-aligned search box
     if (header && !header.querySelector('.suite-header-title')) {
       const titleEl = document.createElement('span');
       titleEl.className = 'suite-header-title';
-      titleEl.textContent = '设置中心';
+      titleEl.textContent = '设置 · 阅读与排版';
       const searchInput = document.createElement('input');
       searchInput.type = 'search';
       searchInput.className = 'suite-search-box';
@@ -635,6 +841,10 @@ function suiteObserve() {
         const q = searchInput.value.trim().toLowerCase();
         const groups = suiteVisibleGroups();
         let firstMatch = null;
+        for (const sec of panel.querySelectorAll('.suite-nav-group')) {
+          if (q) sec.classList.remove('is-collapsed');
+          else suiteSyncGroupFold(sec, sec.dataset.suiteGroup);
+        }
         for (const btn of panel.querySelectorAll('.suite-nav-btn')) {
           const kw = (btn.dataset.suiteKw || '').toLowerCase();
           const show = !q || kw.includes(q);
@@ -660,7 +870,7 @@ function suiteObserve() {
       }
     }
 
-    // Build Desktop Left Sidebar Navigation
+    // Build Collapsible Desktop Left Sidebar Navigation
     const sidebar = document.createElement('nav');
     sidebar.className = 'suite-sidebar';
     sidebar.setAttribute('aria-label', '设置分类导航');
@@ -678,9 +888,19 @@ function suiteObserve() {
     for (const g of groups) {
       const sec = document.createElement('div');
       sec.className = 'suite-nav-group';
-      const gTitle = document.createElement('div');
-      gTitle.className = 'suite-nav-group-title';
-      gTitle.textContent = g.label;
+      sec.dataset.suiteGroup = g.id;
+
+      const gToggle = document.createElement('button');
+      gToggle.type = 'button';
+      gToggle.className = 'suite-nav-group-toggle';
+      gToggle.setAttribute('aria-expanded', String(!suiteCollapsedGroups.has(g.id)));
+      gToggle.innerHTML = '<span>' + g.label + '</span><span class="suite-nav-chevron" aria-hidden="true">▾</span>';
+      gToggle.onclick = () => {
+        if (suiteCollapsedGroups.has(g.id)) suiteCollapsedGroups.delete(g.id);
+        else suiteCollapsedGroups.add(g.id);
+        suiteSyncGroupFold(sec, g.id);
+      };
+
       const list = document.createElement('div');
       list.className = 'suite-nav-list';
       for (const item of g.items) {
@@ -693,7 +913,8 @@ function suiteObserve() {
         btn.onclick = () => suiteActivateItem(item);
         list.append(btn);
       }
-      sec.append(gTitle, list);
+      sec.append(gToggle, list);
+      suiteSyncGroupFold(sec, g.id);
       sidebar.append(sec);
 
       const mobCatBtn = document.createElement('button');

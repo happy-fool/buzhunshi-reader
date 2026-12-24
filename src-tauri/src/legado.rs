@@ -347,10 +347,14 @@ pub(crate) fn reading_client(source: &LegadoSource, url: &str) -> Result<reqwest
 }
 
 fn build_search_http_client() -> Result<reqwest::Client, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let (total_sec, conn_sec) = (14u64, 8u64);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let (total_sec, conn_sec) = (8u64, 4u64);
     reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
-        .timeout(Duration::from_secs(8))
-        .connect_timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(total_sec))
+        .connect_timeout(Duration::from_secs(conn_sec))
         .tcp_nodelay(true)
         .pool_max_idle_per_host(4)
         .redirect(reqwest::redirect::Policy::limited(4))
@@ -361,6 +365,7 @@ fn build_search_http_client() -> Result<reqwest::Client, String> {
 
 fn build_import_http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
         .timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::limited(8))
@@ -1399,8 +1404,16 @@ pub(crate) async fn fetch_spec_raw(
     capture_headers: bool,
 ) -> Result<(String, String, ResponseMeta), String> {
     if let Some(js) = &spec.web_js {
-        if spec.method != "GET" { return Err("WebView2 暂不支持 POST 请求".into()); }
-        return crate::render::render(&spec.url, js, spec.delay, spec.web_timeout_ms).await.map(|(body,url)|(body,url,ResponseMeta::default()));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            if spec.method != "GET" { return Err("WebView2 暂不支持 POST 请求".into()); }
+            return crate::render::render(&spec.url, js, spec.delay, spec.web_timeout_ms).await.map(|(body,url)|(body,url,ResponseMeta::default()));
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let _ = js;
+            // Mobile: fall through gracefully to standard reqwest HTTP instead of hard-failing webView:true sources
+        }
     }
     let mut headers = HeaderMap::new();
     let resolved_header = source.header.as_deref().map(|raw| {
@@ -4055,8 +4068,12 @@ pub async fn legado_search(
         });
     }
 
-    // High I/O concurrency (36 concurrent connections) + fast 3s connect / 6.5s total timeout
-    let concurrency = total.clamp(1, 36);
+    // High I/O concurrency (desktop: 36, mobile: 12 to avoid starving mobile CPU/DNS)
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let max_conc = 12usize;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let max_conc = 36usize;
+    let concurrency = total.clamp(1, max_conc);
     let sem = Arc::new(Semaphore::new(concurrency));
     let mut set = JoinSet::new();
 
@@ -4069,6 +4086,9 @@ pub async fn legado_search(
         let cf = cancel_flag.clone();
         let track_cancel = should_emit;
         let name = src.book_source_name.clone();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let timeout_ms = if is_js_hop { 30000 } else { 14000 };
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let timeout_ms = if is_js_hop { 30000 } else { 6500 };
         set.spawn(async move {
             let Ok(_guard) = permit.acquire().await else {

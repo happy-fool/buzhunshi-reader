@@ -1057,9 +1057,14 @@ async function legadoRunSearch(overrideKeyword) {
       finished: true,
       cancelled: !!res?.cancelled
     };
-    const failedDetail = failedCount > 0 && failedCount <= 3 && Array.isArray(res?.failedSources)
-      ? ` · 失败详情：${res.failedSources.join('；')}`
-      : (failedCount ? ` · ${failedCount} 个源超时或未命中` : '');
+    const failedSample = failedCount > 0 && Array.isArray(res?.failedSources)
+      ? res.failedSources.slice(0, 2).join('；')
+      : '';
+    const failedDetail = failedCount > 0
+      ? (failedCount <= 2
+          ? ` · 失败详情：${failedSample}`
+          : ` · ${failedCount} 个源超时或失败（示例：${failedSample}）`)
+      : '';
     legadoSearchMeta.value = `${res?.cancelled ? '已停止 · ' : ''}范围：${scopeDesc} · 已搜索 ${searchedCount} 源 · 聚合 ${grouped.length} 本书（共 ${legadoResults.value.length} 条记录）` + failedDetail;
   } catch (err) {
     if (searchId !== legadoActiveSearchId) return;

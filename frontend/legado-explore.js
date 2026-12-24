@@ -164,11 +164,18 @@ function renderLegadoExploreWorkspace() {
         c('h3', { style: 'margin:0 0 8px' }, '暂无可用的「发现」书源 / 图源'),
         c('p', null, '当前已启用的书源中未包含发现频道规则（exploreUrl / ruleFindUrl）。'),
         c('p', { style: 'font-size:12.5px;opacity:.8' }, '提示：如果您是在 v3.13.0 之前导入的旧书源，前往「书源管理」重新导入一次原书源合集即可自动补全全部发现分类（已有的收藏、分组与排序会自动保留）。'),
-        c('button', {
-          type: 'button',
-          class: 'home-nav-btn primary',
-          onClick: () => { legadoHomeTab.value = 'sources'; }
-        }, '前往书源管理导入 / 更新')
+        c('div', { style: 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px' }, [
+          c('button', {
+            type: 'button',
+            class: 'home-nav-btn primary',
+            onClick: () => { legadoHomeTab.value = 'sources'; }
+          }, '前往书源管理导入 / 更新'),
+          typeof openLanSyncModal === 'function' ? c('button', {
+            type: 'button',
+            class: 'home-nav-btn',
+            onClick: openLanSyncModal
+          }, '从电脑局域网同步书源') : null
+        ])
       ])
     ]);
   }

@@ -9,7 +9,7 @@ assets = dist / 'assets'
 assets.mkdir(parents=True, exist_ok=True)
 
 reader_name = '不准时阅读'
-reader_version = 'v3.17.0 移动端排版优化、局域网同步增强与设置重构版'
+reader_version = 'v3.17.1 单连接双向同步、安卓书源兼容与设置中心精修版'
 
 s = (root / 'index.js').read_text('utf8')
 

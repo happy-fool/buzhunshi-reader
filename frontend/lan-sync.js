@@ -802,22 +802,47 @@ async function lanSyncDrainIncoming() {
   } catch {}
 }
 
+async function lanSyncPublishLocalSnapshot() {
+  try {
+    const payload = await lanSyncCollectPayload(false);
+    await C('lan_sync_update_snapshot', { payloadJson: JSON.stringify(payload) });
+  } catch {}
+}
+
 async function lanSyncInit() {
   if (!lanSyncListenersBound) {
     lanSyncListenersBound = true;
+    // Bind event listeners non-blockingly so lan_sync_start runs immediately
     try {
-      await un('lan-sync-peers-updated', () => { lanSyncRefreshStatus(); });
-      await un('lan-sync-incoming', () => { lanSyncDrainIncoming(); });
+      Promise.resolve(un('lan-sync-peers-updated', () => { lanSyncRefreshStatus(); })).catch(() => {});
+      Promise.resolve(un('lan-sync-incoming', () => { lanSyncDrainIncoming(); })).catch(() => {});
     } catch {}
   }
   try {
     const st = await lanSyncWithTimeout(C('lan_sync_start'), 8000, '局域网同步服务启动超时，请点击「重新扫描」重试');
     lanSyncStatus.value = st;
     if (st?.deviceName) lanSyncDeviceNameDraft.value = st.deviceName;
+    lanSyncPublishLocalSnapshot();
     if (st?.pendingIncoming > 0) await lanSyncDrainIncoming();
   } catch (err) {
     lanSyncError.value = '启动局域网同步服务失败：' + (err?.message || err);
     await lanSyncRefreshStatus();
+  }
+}
+
+async function lanSyncOpenFirewall() {
+  lanSyncBusy.value = true;
+  lanSyncError.value = '';
+  lanSyncNotice.value = '正在请求管理员权限添加 Windows 防火墙放行规则…';
+  try {
+    const msg = await C('lan_sync_open_firewall');
+    lanSyncNotice.value = msg || '已配置 Windows 防火墙放行规则';
+    F('已放行局域网同步端口');
+  } catch (err) {
+    lanSyncNotice.value = '';
+    lanSyncError.value = String(err?.message || err);
+  } finally {
+    lanSyncBusy.value = false;
   }
 }
 
@@ -954,23 +979,37 @@ async function lanSyncDoUnpair(deviceId) {
 async function lanSyncPushNow(targetDeviceId = null, silent = false) {
   if (lanSyncPushing.value) return;
   lanSyncPushing.value = true;
-  if (!silent) lanSyncError.value = '';
+  if (!silent) {
+    lanSyncError.value = '';
+    lanSyncNotice.value = '正在打包并双向交换书架与书源数据…';
+  }
   try {
-    const payload = await lanSyncCollectPayload(true);
-    const report = await C('lan_sync_push', {
-      payloadJson: JSON.stringify(payload),
-      targetDeviceId: targetDeviceId || null
-    });
+    const payload = await lanSyncCollectPayload(false);
+    const json = JSON.stringify(payload);
+    const report = await lanSyncWithTimeout(
+      C('lan_sync_push', {
+        payloadJson: json,
+        targetDeviceId: targetDeviceId || null
+      }),
+      35000,
+      '推送同步超时（请确认两台设备仍在同一 Wi-Fi 且未息屏）'
+    );
     await lanSyncRefreshStatus();
+    await lanSyncDrainIncoming();
     if (!silent) {
       if (report.accepted > 0) {
-        F(`已向 ${report.accepted}/${report.attempted} 台设备推送同步数据`);
+        lanSyncNotice.value = `已完成双向同步（成功 ${report.accepted}/${report.attempted} 台，如对方有新数据将弹出合并预览）`;
+        F(`已与 ${report.accepted}/${report.attempted} 台设备完成同步`);
       } else {
+        lanSyncNotice.value = '';
         lanSyncError.value = (report.errors || []).join('；') || '推送同步失败';
       }
     }
   } catch (err) {
-    if (!silent) lanSyncError.value = '同步失败：' + (err?.message || err);
+    if (!silent) {
+      lanSyncNotice.value = '';
+      lanSyncError.value = '同步失败：' + (err?.message || err);
+    }
   } finally {
     lanSyncPushing.value = false;
   }
@@ -1191,7 +1230,14 @@ function renderLanSyncModal() {
                   type: 'button',
                   class: 'legado-link-btn',
                   onClick: lanSyncStartScanner
-                }, '📷 扫码配对')
+                }, '📷 扫码配对'),
+                !window.__buzhunshiIsAndroid ? lh('button', {
+                  type: 'button',
+                  class: 'legado-link-btn',
+                  disabled: lanSyncBusy.value,
+                  title: '自动为 Windows 防火墙添加 TCP 41721 / UDP 41720 放行规则',
+                  onClick: lanSyncOpenFirewall
+                }, '🛡 放行防火墙') : null
               ])
             ])
           ]),

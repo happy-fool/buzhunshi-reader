@@ -107,7 +107,17 @@ pub async fn render(raw: &str, script: &str, delay: u64, timeout_ms: u64) -> Res
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = (raw, script, delay, timeout_ms);
-        Err("移动端暂不支持桌面无头 WebView2 动态脚本规则，建议使用原生或 JS 直连书源".into())
+        let _ = (script, delay);
+        let client = crate::legado::build_http_client()?;
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_millis(timeout_ms.clamp(3000, 30_000)),
+            client.get(raw).send(),
+        )
+        .await
+        .map_err(|_| "移动端请求超时".to_string())?
+        .map_err(|e| format!("移动端网络请求失败: {e}"))?;
+        let final_url = resp.url().to_string();
+        let body = resp.text().await.map_err(|e| format!("读取响应正文失败: {e}"))?;
+        Ok((body, final_url))
     }
 }

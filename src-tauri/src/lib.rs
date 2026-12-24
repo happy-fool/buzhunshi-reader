@@ -368,6 +368,8 @@ pub fn run() {
             lan_sync::lan_sync_start,
             lan_sync::lan_sync_status,
             lan_sync::lan_sync_ping,
+            lan_sync::lan_sync_update_snapshot,
+            lan_sync::lan_sync_open_firewall,
             lan_sync::lan_sync_set_device_name,
             lan_sync::lan_sync_refresh_pin,
             lan_sync::lan_sync_rescan,

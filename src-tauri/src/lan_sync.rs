@@ -165,6 +165,16 @@ enum WsFrame {
     DeltaAck {
         accepted: bool,
         error: Option<String>,
+        #[serde(default, rename = "replyDeviceId")]
+        reply_device_id: Option<String>,
+        #[serde(default, rename = "replyDeviceName")]
+        reply_device_name: Option<String>,
+        #[serde(default, rename = "replyWsPort")]
+        reply_ws_port: Option<u16>,
+        #[serde(default, rename = "replyPayloadJson")]
+        reply_payload_json: Option<String>,
+        #[serde(default, rename = "replyHmac")]
+        reply_hmac: Option<String>,
     },
 }
 
@@ -303,6 +313,14 @@ pub(crate) fn pick_best_peer_ipv4(local_ip: Option<Ipv4Addr>, candidates: &[Ipv4
     best.map(|(_, ip)| ip)
 }
 
+fn is_vpn_or_tun_ip(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    // 198.18.0.0/15 (Clash/Mihomo fake-ip/TUN), 100.64.0.0/10 (Tailscale/CGNAT), 172.19.0.1 (Clash TUN)
+    (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+        || (o[0] == 100 && (64..=127).contains(&o[1]))
+        || (o[0] == 172 && o[1] == 19 && o[3] == 1)
+}
+
 /// Ask the OS routing table which local IPv4 reaches the default gateway.
 /// Zero packets are transmitted (UDP connect only sets kernel route), works on BOTH:
 /// - Windows (bypasses if-addrs GUID names so VMware/Hotspot never beat real Ethernet/Wi-Fi)
@@ -313,7 +331,12 @@ fn probe_default_route_ipv4() -> Option<Ipv4Addr> {
             if sock.connect(target).is_ok() {
                 if let Ok(SocketAddr::V4(v4)) = sock.local_addr() {
                     let ip = *v4.ip();
-                    if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() {
+                    if !ip.is_loopback()
+                        && !ip.is_link_local()
+                        && !ip.is_unspecified()
+                        && !is_vpn_or_tun_ip(ip)
+                        && ip.octets()[3] != 1
+                    {
                         return Some(ip);
                     }
                 }
@@ -413,6 +436,7 @@ struct SyncInner {
     paired: HashMap<String, PairedPeerRecord>,
     incoming: VecDeque<IncomingSyncEnvelope>,
     incoming_bytes: usize,
+    local_snapshot_json: Option<String>,
     logs: VecDeque<String>,
 }
 
@@ -496,6 +520,7 @@ impl Default for LanSyncRuntime {
                 paired: HashMap::new(),
                 incoming: VecDeque::new(),
                 incoming_bytes: 0,
+                local_snapshot_json: None,
                 logs: VecDeque::new(),
             })),
             start_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -729,11 +754,34 @@ async fn handle_ws_client(stream: TcpStream, peer_addr: SocketAddr, inner: Arc<M
                                 if let Some(ref app) = g.app {
                                     let _ = app.emit("lan-sync-incoming", env);
                                 }
-                                WsFrame::DeltaAck { accepted: true, error: None }
+                                // Single-connection bidirectional sync: attach our latest local snapshot
+                                // right inside DeltaAck so the initiator gets our data even if its
+                                // inbound firewall (e.g. Windows Defender Firewall) blocks port 41721!
+                                let (reply_payload_json, reply_hmac) = match g.local_snapshot_json.clone() {
+                                    Some(snap) if !snap.is_empty() => {
+                                        let sig = compute_hmac_hex(&secret, &snap);
+                                        (Some(snap), Some(sig))
+                                    }
+                                    _ => (None, None),
+                                };
+                                WsFrame::DeltaAck {
+                                    accepted: true,
+                                    error: None,
+                                    reply_device_id: Some(g.device_id.clone()),
+                                    reply_device_name: Some(g.device_name.clone()),
+                                    reply_ws_port: Some(g.ws_port),
+                                    reply_payload_json,
+                                    reply_hmac,
+                                }
                             } else {
                                 WsFrame::DeltaAck {
                                     accepted: false,
                                     error: Some("接收队列已满，请先处理待合并同步数据".to_string()),
+                                    reply_device_id: None,
+                                    reply_device_name: None,
+                                    reply_ws_port: None,
+                                    reply_payload_json: None,
+                                    reply_hmac: None,
                                 }
                             }
                         }
@@ -742,11 +790,21 @@ async fn handle_ws_client(stream: TcpStream, peer_addr: SocketAddr, inner: Arc<M
                             WsFrame::DeltaAck {
                                 accepted: false,
                                 error: Some("HMAC 签名校验失败，请重新配对".to_string()),
+                                reply_device_id: None,
+                                reply_device_name: None,
+                                reply_ws_port: None,
+                                reply_payload_json: None,
+                                reply_hmac: None,
                             }
                         }
                         None => WsFrame::DeltaAck {
                             accepted: false,
                             error: Some("设备尚未配对".to_string()),
+                            reply_device_id: None,
+                            reply_device_name: None,
+                            reply_ws_port: None,
+                            reply_payload_json: None,
+                            reply_hmac: None,
                         },
                     }
                 };
@@ -1138,8 +1196,54 @@ pub fn lan_sync_refresh_pin(rt: State<'_, LanSyncRuntime>) -> LanSyncStatus {
 }
 
 #[tauri::command]
+pub fn lan_sync_update_snapshot(rt: State<'_, LanSyncRuntime>, payload_json: String) -> bool {
+    if payload_json.len() > MAX_INCOMING_BYTES {
+        return false;
+    }
+    if let Ok(mut g) = rt.inner.lock() {
+        g.local_snapshot_json = Some(payload_json);
+        return true;
+    }
+    false
+}
+
+#[tauri::command]
+pub fn lan_sync_open_firewall() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let ps = "Start-Process netsh -Verb RunAs -Wait -ArgumentList 'advfirewall firewall delete rule name=\"BuzhunshiReader LAN Sync TCP\"'; Start-Process netsh -Verb RunAs -Wait -ArgumentList 'advfirewall firewall add rule name=\"BuzhunshiReader LAN Sync TCP\" dir=in action=allow protocol=TCP localport=41721 profile=any'; Start-Process netsh -Verb RunAs -Wait -ArgumentList 'advfirewall firewall add rule name=\"BuzhunshiReader LAN Sync UDP\" dir=in action=allow protocol=UDP localport=41720 profile=any'";
+        // Single UAC elevation running all 3 netsh commands at once!
+        let cmd_script = "netsh advfirewall firewall delete rule name=\\\"BuzhunshiReader LAN Sync TCP\\\" >nul 2>&1 & netsh advfirewall firewall delete rule name=\\\"BuzhunshiReader LAN Sync UDP\\\" >nul 2>&1 & netsh advfirewall firewall add rule name=\\\"BuzhunshiReader LAN Sync TCP\\\" dir=in action=allow protocol=TCP localport=41721 profile=any & netsh advfirewall firewall add rule name=\\\"BuzhunshiReader LAN Sync UDP\\\" dir=in action=allow protocol=UDP localport=41720 profile=any";
+        let _ = ps;
+        let status = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!("Start-Process cmd -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/c {cmd_script}'"),
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("无法拉起管理员权限配置防火墙: {e}"))?;
+        if status.success() {
+            Ok("已添加 Windows 防火墙放行规则（TCP 41721 / UDP 41720），现在手机也可直接扫描并连接电脑".to_string())
+        } else {
+            Err("已取消管理员授权或防火墙配置未完成（也可直接从电脑端输入手机 IP#配对码反向连接）".to_string())
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok("当前平台无需额外配置防火墙".to_string())
+    }
+}
+
+#[tauri::command]
 pub async fn lan_sync_rescan(rt: State<'_, LanSyncRuntime>) -> Result<LanSyncStatus, String> {
-    start_runtime_inner(rt.inner.clone()).await?;
+    {
+        let _guard = rt.start_lock.lock().await;
+        start_runtime_inner(rt.inner.clone()).await?;
+    }
     let beacon = {
         let mut g = rt.inner.lock().unwrap();
         g.log("🔍 正在执行四通道局域网扫描（UDP 组播 / 广播 / mDNS / TCP /24）…");
@@ -1164,7 +1268,10 @@ pub async fn lan_sync_pair(
     port: Option<u16>,
     pin: String,
 ) -> Result<LanSyncStatus, String> {
-    start_runtime_inner(rt.inner.clone()).await?;
+    {
+        let _guard = rt.start_lock.lock().await;
+        start_runtime_inner(rt.inner.clone()).await?;
+    }
     let target_host = host.trim().to_string();
     let target_port = port.unwrap_or(WS_PREFERRED_PORT);
     let clean_pin = pin.trim().to_string();
@@ -1243,6 +1350,7 @@ pub fn lan_sync_unpair(rt: State<'_, LanSyncRuntime>, device_id: String) -> LanS
 }
 
 async fn push_one_peer(
+    inner: Arc<Mutex<SyncInner>>,
     rec: PairedPeerRecord,
     my_id: String,
     my_name: String,
@@ -1272,9 +1380,43 @@ async fn push_one_peer(
     let _ = ws.close(None).await;
 
     if let Message::Text(txt) = ack {
-        if let Ok(WsFrame::DeltaAck { accepted: true, .. }) = serde_json::from_str::<WsFrame>(&txt) {
+        if let Ok(WsFrame::DeltaAck {
+            accepted: true,
+            reply_device_id,
+            reply_device_name,
+            reply_ws_port,
+            reply_payload_json,
+            reply_hmac,
+            ..
+        }) = serde_json::from_str::<WsFrame>(&txt)
+        {
+            // If peer attached its latest snapshot in DeltaAck, verify HMAC & enqueue locally!
+            if let (Some(r_payload), Some(r_hmac)) = (reply_payload_json, reply_hmac) {
+                if verify_hmac_hex(&rec.shared_secret, &r_payload, &r_hmac) {
+                    let from_id = reply_device_id.unwrap_or_else(|| rec.device_id.clone());
+                    let from_name = reply_device_name.unwrap_or_else(|| rec.device_name.clone());
+                    let from_port = reply_ws_port.unwrap_or(rec.port);
+                    let env = IncomingSyncEnvelope {
+                        id: format!("env_{}", random_hex(6)),
+                        from_device_id: from_id,
+                        from_device_name: from_name.clone(),
+                        from_host: rec.host.clone(),
+                        from_port,
+                        received_at_ms: now_ms(),
+                        payload_json: r_payload,
+                    };
+                    if let Ok(mut g) = inner.lock() {
+                        if g.push_incoming(env.clone()) {
+                            g.log(format!("⇄ 同连接收到「{}」回传快照（{} 字节）", from_name, env.payload_json.len()));
+                            if let Some(ref app) = g.app {
+                                let _ = app.emit("lan-sync-incoming", env);
+                            }
+                        }
+                    }
+                }
+            }
             return Ok(());
-        } else if let Ok(WsFrame::DeltaAck { accepted: false, error }) = serde_json::from_str::<WsFrame>(&txt) {
+        } else if let Ok(WsFrame::DeltaAck { accepted: false, error, .. }) = serde_json::from_str::<WsFrame>(&txt) {
             return Err(format!(
                 "{}: {}",
                 rec.device_name,
@@ -1291,9 +1433,13 @@ pub async fn lan_sync_push(
     payload_json: String,
     target_device_id: Option<String>,
 ) -> Result<PushSyncReport, String> {
-    start_runtime_inner(rt.inner.clone()).await?;
+    {
+        let _guard = rt.start_lock.lock().await;
+        start_runtime_inner(rt.inner.clone()).await?;
+    }
     let (my_id, my_name, my_port, targets) = {
-        let g = rt.inner.lock().unwrap();
+        let mut g = rt.inner.lock().unwrap();
+        g.local_snapshot_json = Some(payload_json.clone());
         let list: Vec<PairedPeerRecord> = if let Some(ref tid) = target_device_id {
             g.paired.get(tid).cloned().into_iter().collect()
         } else {
@@ -1305,9 +1451,11 @@ pub async fn lan_sync_push(
         return Err("尚无已配对的局域网设备".to_string());
     }
     let attempted = targets.len();
+    let inner_ref = rt.inner.clone();
     let results: Vec<Result<(), String>> = stream::iter(targets)
         .map(|rec| {
             push_one_peer(
+                inner_ref.clone(),
                 rec,
                 my_id.clone(),
                 my_name.clone(),
@@ -1421,7 +1569,11 @@ mod tests {
         };
         let _ = ws.close(None).await;
 
-        // Push HMAC-signed payload
+        // Preload server's local snapshot to verify single-connection bidirectional exchange
+        srv.inner.lock().unwrap().local_snapshot_json = Some(r#"{"schemaVersion":2,"from":"server"}"#.into());
+        let client_rt = LanSyncRuntime::default();
+
+        // Push HMAC-signed payload & receive server's HMAC-signed snapshot on the SAME socket!
         let rec = PairedPeerRecord {
             device_id: "srv".into(),
             device_name: "PC".into(),
@@ -1430,9 +1582,17 @@ mod tests {
             shared_secret: secret,
             paired_at_ms: now_ms(),
         };
-        push_one_peer(rec, "bz_client".into(), "Phone".into(), 41722, r#"{"schemaVersion":2}"#.into())
-            .await
-            .unwrap();
+        push_one_peer(
+            client_rt.inner.clone(),
+            rec,
+            "bz_client".into(),
+            "Phone".into(),
+            41722,
+            r#"{"schemaVersion":2,"from":"client"}"#.into(),
+        )
+        .await
+        .unwrap();
         assert_eq!(srv.inner.lock().unwrap().incoming.len(), 1);
+        assert_eq!(client_rt.inner.lock().unwrap().incoming.len(), 1);
     }
 }
